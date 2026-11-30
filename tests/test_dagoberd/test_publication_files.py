@@ -28,6 +28,13 @@ def test_workflows_pin_actions_and_limit_credentials():
         workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
         assert workflow["permissions"] == {"contents": "read"}
         for job in workflow["jobs"].values():
+            if path.name != "release.yml":
+                assert job.get("permissions", {"contents": "read"}) == {"contents": "read"}
+            if "uses" in job:
+                assert re.fullmatch(r"\./\.github/workflows/[\w-]+\.yml", job["uses"])
+                called = yaml.safe_load((ROOT / job["uses"]).read_text(encoding="utf-8"))
+                assert "workflow_call" in called[True]
+                continue
             assert 0 < job["timeout-minutes"] <= 30
             for step in job["steps"]:
                 if "uses" in step:
@@ -37,5 +44,20 @@ def test_workflows_pin_actions_and_limit_credentials():
                 if "gh release upload" in step.get("run", ""):
                     assert "${{" not in step["run"]
                     assert step["env"]["RELEASE_TAG"]
-            if path.name != "release.yml":
-                assert job.get("permissions", {"contents": "read"}) == {"contents": "read"}
+
+
+def test_release_assets_require_quality_full_validation_and_independent_security():
+    directory = ROOT / ".github" / "workflows"
+    release = yaml.safe_load((directory / "release.yml").read_text(encoding="utf-8"))
+    jobs = release["jobs"]
+    assert set(jobs["artifacts"]["needs"]) == {"quality", "validation", "security"}
+    assert "if" not in jobs["artifacts"]
+    for name, filename in (("quality", "quality"), ("validation", "ci"), ("security", "security")):
+        assert jobs[name]["uses"] == f"./.github/workflows/{filename}.yml"
+        assert "if" not in jobs[name]
+    validation = yaml.safe_load((directory / "ci.yml").read_text(encoding="utf-8"))
+    assert validation[True]["workflow_call"]["inputs"]["full"]["default"] is True
+    security = yaml.safe_load((directory / "security.yml").read_text(encoding="utf-8"))
+    assert security[True]["workflow_call"]["inputs"]["audit"]["default"] is True
+    assert "needs" not in security["jobs"]["dependency-audit"]
+    assert security["jobs"]["dependency-audit"]["uses"] == "./.github/workflows/dependencies.yml"

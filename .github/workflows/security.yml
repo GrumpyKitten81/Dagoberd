@@ -5,30 +5,35 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/security.yml"
-      - "poetry.lock"
+      - ".pre-commit-config.yaml"
       - "pyproject.toml"
+      - ".secrets.baseline"
       - "src/**"
   push:
     branches: [main]
     tags: ["v*"]
     paths:
       - ".github/workflows/security.yml"
-      - "poetry.lock"
+      - ".pre-commit-config.yaml"
       - "pyproject.toml"
+      - ".secrets.baseline"
       - "src/**"
-  schedule:
-    - cron: "23 4 * * 1"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      audit:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: security-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  dependency-audit:
+  secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -39,14 +44,13 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: python -m pip install "poetry>=2.2,<3" "poetry-plugin-export>=1.9,<2" "pip-audit>=2.9,<3" "detect-secrets>=1.5,<2"
+      - run: python -m pip install "detect-secrets==1.5.0"
       - name: Scan tracked release sources for secrets
         run: >-
           git ls-files -z |
           xargs -0 detect-secrets-hook --baseline .secrets.baseline
           --exclude-files '(^|/)(tests|doc|dist|poetry.lock)'
-      - run: poetry export --format requirements.txt --without-hashes --output /tmp/dagoberd-requirements.txt
-      - run: python -m pip_audit --requirement /tmp/dagoberd-requirements.txt
 
-  # CodeQL removed: requires GitHub Actions API access and/or Code Scanning.
-  # dependency-audit covers secrets scanning and pip-audit for release deps.
+  dependency-audit:
+    if: inputs.audit || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/dependencies.yml

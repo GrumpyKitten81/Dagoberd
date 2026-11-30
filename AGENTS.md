@@ -39,7 +39,7 @@ The user starts and configures their coding agent outside Dagoberd. The optional
 - Install the Git hook once with `poetry run pre-commit install`.
 - Run tests through the Poetry interpreter: `poetry run python -m pytest`.
 - Before handing off code, run `poetry run pre-commit run --all-files`, `poetry run python -m pytest`, `poetry check`, and `poetry build`.
-- GitHub Actions validates built release artifacts across supported operating systems and runs release security checks; see `doc/GITHUB_ACTIONS.md`. The `quality` workflow also runs formatting, linting, typing, the complete test suite, package validation and builds on every PR and main push.
+- GitHub Actions validates built release artifacts on relevant PRs, version tags and manual runs, and gates release assets on quality, full validation and security; see `doc/GITHUB_ACTIONS.md`. The `quality` workflow also runs formatting, linting, typing, the complete test suite, package validation and builds on every PR and main push.
 
 ## Data and local extensions
 

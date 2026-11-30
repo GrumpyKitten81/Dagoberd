@@ -2,15 +2,9 @@ name: Release validation
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-    paths:
-      - ".github/workflows/ci.yml"
-      - "pyproject.toml"
-      - "poetry.lock"
-      - "src/**"
-      - "tests/**"
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
     branches: [main]
     paths:
       - ".github/workflows/ci.yml"
@@ -19,18 +13,22 @@ on:
       - "src/**"
       - "tests/**"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: validation-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   release-smoke-linux:
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (
         github.event_name == 'pull_request' &&
         (
@@ -84,6 +82,7 @@ jobs:
 
   release-smoke-full:
     if: >-
+      inputs.full ||
       github.event_name == 'workflow_dispatch' ||
       startsWith(github.ref, 'refs/tags/v') ||
       (
@@ -148,6 +147,7 @@ jobs:
 
   windows-unit-smoke:
     if: >-
+      inputs.full ||
       github.event_name == 'workflow_dispatch' ||
       startsWith(github.ref, 'refs/tags/v') ||
       (
@@ -178,6 +178,7 @@ jobs:
 
   gui-browser:
     if: >-
+      inputs.full ||
       github.event_name == 'workflow_dispatch' ||
       startsWith(github.ref, 'refs/tags/v') ||
       (

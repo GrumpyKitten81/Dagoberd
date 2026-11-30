@@ -661,7 +661,7 @@ poetry build
 
 Pre-commit runs Ruff/formatting/Mypy and file hygiene. On Windows, native symbolic-link tests require Developer Mode or a suitably privileged runner; do not exclude them to claim complete acceptance. Install Chromium and set `DAGOBERD_BROWSER_TESTS=1` for the separate GUI suite. Standard tests skip only the deliberately opt-in browser tests. Use temporary synthetic workspaces without private overrides, credentials or production files.
 
-[GitHub Actions](GITHUB_ACTIONS.md) describes Quality, staged/full Release validation, Release security and explicit publishing. A normal main push does not establish the full platform/browser matrix. Match results to the candidate SHA and test installed wheel/sdist without source/partner linkage. Verify issue forms, catalogs, stable contracts and German import fixtures.
+[GitHub Actions](GITHUB_ACTIONS.md) describes Quality, staged/full Release validation, Release security and explicit publishing. A normal main push runs Quality without repeating the platform/browser matrix. Publication requires Quality, the full platform/browser matrix and independent secrets/dependency checks for the same event commit. Match results to the candidate SHA and test installed wheel/sdist without source/partner linkage. Verify issue forms, catalogs, stable contracts and German import fixtures.
 
 ## 14. Manual release acceptance
 

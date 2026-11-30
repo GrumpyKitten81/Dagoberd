@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect
 from test_workspace_picker import gui as gui
 from test_workspace_picker import page as page
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("DAGOBERD_BROWSER_TESTS") != "1",
+    reason="Chromium is installed only in the dedicated GUI test job",
+)
 
 PREVIEWS = {
     "git-pull": "git-run",

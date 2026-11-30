@@ -9,7 +9,14 @@ permissions:
   contents: read
 
 jobs:
+  quality:
+    uses: ./.github/workflows/quality.yml
+  validation:
+    uses: ./.github/workflows/ci.yml
+  security:
+    uses: ./.github/workflows/security.yml
   artifacts:
+    needs: [quality, validation, security]
     permissions:
       contents: write
       id-token: write
