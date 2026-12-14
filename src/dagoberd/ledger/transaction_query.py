@@ -119,6 +119,11 @@ def build_transaction_query(
             query += f" AND fdv.code IN ({value_placeholders})"
             parameters.extend(values)
         query += ")"
+    for dimension_code in sorted(filters.dimension_absent):
+        query += """ AND NOT EXISTS (SELECT 1 FROM ledger_transaction_dimensions ftd
+                                  JOIN ledger_dimensions fd ON fd.id=ftd.dimension_id
+                                  WHERE ftd.transaction_id=t.id AND fd.code=? COLLATE NOCASE)"""
+        parameters.append(dimension_code)
     if filters.document_status:
         if filters.document_status not in {"matched", "unmatched"}:
             raise ValueError("document_status must be matched or unmatched")

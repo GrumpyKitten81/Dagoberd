@@ -475,6 +475,41 @@ def test_gui_search_applies_account_and_date_filters(tmp_path):
     assert response.json()["data"]["items"][0]["purpose"] == "New"
 
 
+def test_gui_search_filters_by_recurring_dimension(tmp_path):
+    client, headers, service, account_id = _client(tmp_path)
+    service.create_dimension("recurrence", "Wiederkehrend")
+    service.create_dimension_value("recurrence", "m", "Monatlich")
+    recurring = service.create_manual_transaction(
+        account_id,
+        booking_date=date(2026, 8, 1),
+        amount=Decimal("-10"),
+        purpose="Streaming subscription",
+        idempotency_key="gui-recurring-001",
+    )
+    one_off = service.create_manual_transaction(
+        account_id,
+        booking_date=date(2026, 8, 2),
+        amount=Decimal("-5"),
+        purpose="One-off purchase",
+        idempotency_key="gui-recurring-002",
+    )
+    service.set_transaction_dimension(
+        recurring["id"], "recurrence", "m", expected_version=recurring["version"]
+    )
+
+    only_recurring = client.get("/api/transactions?recurring=yes", headers=headers).json()["data"]
+    assert only_recurring["total"] == 1
+    assert only_recurring["items"][0]["purpose"] == "Streaming subscription"
+
+    only_single = client.get("/api/transactions?recurring=no", headers=headers).json()["data"]
+    assert only_single["total"] == 1
+    assert only_single["items"][0]["purpose"] == "One-off purchase"
+
+    everything = client.get("/api/transactions", headers=headers).json()["data"]
+    assert everything["total"] == 2
+    assert one_off["id"] != recurring["id"]
+
+
 def test_gui_search_supports_stable_sorting(tmp_path):
     client, headers, service, account_id = _client(tmp_path)
     for key, amount in (("first", "2"), ("second", "1"), ("third", "2")):

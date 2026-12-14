@@ -126,6 +126,12 @@ function advancedFilters() {
     'f-status', state.metadata.booking_statuses.map((value) => [value, statusLabel(value)]), view.filters.booking_status || ''
   );
   const documentStatus = simpleSelect('f-document', [['matched', statusLabel('matched')], ['unmatched', statusLabel('open')]], view.filters.document_status || '');
+  const recurrence = (state.metadata.dimensions || []).find((item) => item.code === 'recurrence');
+  const recurringSelect = el('select', { id: 'f-recurring' }, [
+    el('option', { value: '' }, msg('filter.all')),
+    el('option', { value: 'yes', selected: view.filters.recurring === 'yes' }, msg("ui.recurring_only")),
+    el('option', { value: 'no', selected: view.filters.recurring === 'no' }, msg("ui.recurring_none")),
+  ]);
   return el('details', { className: 'filter-popover' }, [
     el('summary', {}, msg("ui.more_filters")),
     el('div', { className: 'ui-card filter-popover-content' }, [
@@ -136,6 +142,7 @@ function advancedFilters() {
       labelled(msg("ui.tag"), tag),
       labelled(msg("ui.status"), status),
       labelled(msg("ui.document"), documentStatus),
+      ...(recurrence ? [labelled(builtinLabel(recurrence.code, recurrence.name), recurringSelect)] : []),
       el('label', { className: 'checkbox-label' }, [
         el('input', { id: 'f-unreviewed', type: 'checkbox', checked: Boolean(view.filters.only_unreviewed) }),
         msg("ui.unreviewed_only"),
@@ -148,11 +155,17 @@ function activeFilters() {
   const labels = {
     text: msg("ui.search"), booking_from: msg("ui.from"), booking_to: msg("ui.to"), amount_min: msg("ui.minimum_amount"), amount_max: msg("ui.maximum_amount"),
     merchant: msg("ui.merchant"), category_code: msg("ui.category"), tag: msg("ui.tag"), booking_status: msg("ui.status"),
-    document_status: msg("ui.document"), only_unreviewed: msg("ui.unreviewed"),
+    document_status: msg("ui.document"), only_unreviewed: msg("ui.unreviewed"), recurring: msg("ui.recurring_filter"),
+  };
+  const valueLabels = {
+    recurring: { yes: msg("ui.recurring_only"), no: msg("ui.recurring_none") },
   };
   const node = el('div', { id: 'active-filters', className: 'active-filters' });
   for (const [key, value] of Object.entries(view.filters)) {
     if (!value) continue;
+    const display = value === true
+      ? msg("ui.yes")
+      : (valueLabels[key] || {})[value] || value;
     append(node, el('button', {
       type: 'button',
       className: 'ui-chip filter-chip',
@@ -161,7 +174,7 @@ function activeFilters() {
         delete view.filters[key];
         renderTransactions(document.querySelector('#app'));
       },
-    }, msg("transactions.filter_chip", { label: labels[key] || key, value: value === true ? msg("ui.yes") : value })));
+    }, msg("transactions.filter_chip", { label: labels[key] || key, value: display })));
   }
   node.hidden = !node.childElementCount;
   return node;
@@ -230,7 +243,7 @@ function collectFilters() {
     ['f-text', 'text'], ['f-from', 'booking_from'], ['f-to', 'booking_to'],
     ['f-amount-min', 'amount_min'], ['f-amount-max', 'amount_max'], ['f-merchant', 'merchant'],
     ['f-category', 'category_code'], ['f-tag', 'tag'], ['f-status', 'booking_status'],
-    ['f-document', 'document_status'],
+    ['f-document', 'document_status'], ['f-recurring', 'recurring'],
   ]) if (value(id)) filters[key] = value(id);
   if (document.querySelector('#f-unreviewed')?.checked) filters.only_unreviewed = true;
   view.filters = filters;
