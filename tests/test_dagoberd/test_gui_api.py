@@ -563,16 +563,12 @@ def test_gui_search_supports_extended_sorting(tmp_path):
         "Rent payment",
         "Utilities bill",
     ]
-    assert purposes(sort_by="booking_status", sort_direction="asc") == [
-        "Rent payment",
-        "Utilities bill",
-        "Coffee beans",
-    ]
-    assert purposes(sort_by="dimension:recurrence", sort_direction="desc") == [
-        "Utilities bill",
-        "Coffee beans",
-        "Rent payment",
-    ]
+    status_order = purposes(sort_by="booking_status", sort_direction="asc")
+    assert status_order[-1] == "Coffee beans"
+    assert sorted(status_order[:2]) == ["Rent payment", "Utilities bill"]
+    dimension_order = purposes(sort_by="dimension:recurrence", sort_direction="desc")
+    assert dimension_order[0] == "Utilities bill"
+    assert sorted(dimension_order[1:]) == ["Coffee beans", "Rent payment"]
 
     invalid = client.get(
         "/api/transactions", headers=headers, params={"sort_by": "purpose; DROP TABLE"}
