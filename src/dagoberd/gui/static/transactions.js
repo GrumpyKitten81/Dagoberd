@@ -27,6 +27,7 @@ const view = {
   closeBulkInspector: null,
 };
 let preferences = loadColumnPreferences();
+let activeFilterPopover = null;
 
 window.addEventListener('resize', syncTransactionPageHeight);
 
@@ -160,6 +161,9 @@ function activeFilters() {
   const valueLabels = {
     recurring: { yes: msg("ui.recurring_only"), no: msg("ui.recurring_none") },
   };
+  for (const dimension of state.metadata.dimensions || []) {
+    labels[`dimension:${dimension.code}`] = builtinLabel(dimension.code, dimension.name);
+  }
   const node = el('div', { id: 'active-filters', className: 'active-filters' });
   for (const [key, value] of Object.entries(view.filters)) {
     if (!value) continue;
@@ -216,15 +220,127 @@ function headerCell(column) {
     onclick: () => changeSort(sortable),
     ariaLabel: msg("ui.sort_by", { label: labels[column] }),
   }, msg("transactions.sort_heading", { label: labels[column], direction: view.sortBy === sortable ? view.sortDirection === 'asc' ? ' ↑' : ' ↓' : '' })) : labels[column];
+  const filterSpec = columnFilterSpec(column);
   const cell = el('th', {
     dataset: { column },
     style: preferences.widths[column] ? `width:${preferences.widths[column]}px` : '',
-  }, [content, el('span', { className: 'column-resizer', onpointerdown: (event) => resizeColumn(event, column) })]);
+  }, [
+    content,
+    filterSpec ? el('button', {
+      type: 'button',
+      className: `column-filter-button${Object.keys(Object.fromEntries(filterSpec.fields)).some((key) => view.filters[key]) ? ' active' : ''}`,
+      title: msg("ui.filter_column", { label: labels[column] }),
+      ariaLabel: msg("ui.filter_column", { label: labels[column] }),
+      onclick: (event) => {
+        event.stopPropagation();
+        openColumnFilter(filterSpec, cell);
+      },
+    }, '⏷') : '',
+    el('span', { className: 'column-resizer', onpointerdown: (event) => resizeColumn(event, column) }),
+  ]);
   return cell;
 }
 
 function sortKey(column) {
-  return { date: 'date', account: 'account', booking: 'counterparty', category: 'category', amount: 'amount' }[column] || '';
+  const direct = {
+    date: 'date', account: 'account', booking: 'counterparty', category: 'category', amount: 'amount',
+    merchant: 'merchant', booking_status: 'booking_status',
+  };
+  if (direct[column]) return direct[column];
+  return column.startsWith('dimension:') ? column : '';
+}
+
+function columnFilterSpec(column) {
+  const text = (key, type = 'text') => [key, el('input', {
+    type, value: view.filters[key] || '',
+    style: 'width:100%',
+  })];
+  const select = (key, pairs) => [key, simpleSelect('', pairs, view.filters[key] || '')];
+  if (column === 'date') return { column, fields: [text('booking_from', 'date'), text('booking_to', 'date')] };
+  if (column === 'amount') return { column, fields: [text('amount_min', 'number'), text('amount_max', 'number')] };
+  if (column === 'booking') return { column, fields: [text('text')] };
+  if (column === 'merchant') return { column, fields: [text('merchant')] };
+  if (column === 'category') return { column, fields: [select('category_code', categoryEntries())] };
+  if (column === 'tags') return { column, fields: [select('tag', state.options.tag.map((value) => [value, value]))] };
+  if (column === 'booking_status') {
+    return { column, fields: [select('booking_status', state.metadata.booking_statuses.map((value) => [value, statusLabel(value)]))] };
+  }
+  if (column.startsWith('dimension:')) {
+    const code = column.slice('dimension:'.length);
+    return {
+      column,
+      fields: [select(column, (state.options.dimension_value[code] || []).map((entry) => [entry.code, entry.name]))],
+    };
+  }
+  return null;
+}
+
+function closeColumnFilter() {
+  if (!activeFilterPopover) return;
+  activeFilterPopover.node.remove();
+  activeFilterPopover = null;
+  document.removeEventListener('pointerdown', activeFilterOutside, true);
+  document.removeEventListener('keydown', activeFilterEscape);
+}
+
+function activeFilterOutside(event) {
+  if (activeFilterPopover && !activeFilterPopover.node.contains(event.target)) closeColumnFilter();
+}
+
+function activeFilterEscape(event) {
+  if (event.key === 'Escape') closeColumnFilter();
+}
+
+function openColumnFilter(spec, header) {
+  closeColumnFilter();
+  const fields = spec.fields.map(([key, control]) => [key, control]);
+  const apply = async () => {
+    for (const [key, control] of fields) {
+      const value = control.value.trim();
+      if (value) view.filters[key] = value;
+      else delete view.filters[key];
+    }
+    closeColumnFilter();
+    await renderTransactions(document.querySelector('#app'));
+  };
+  const node = el('div', { className: 'ui-card column-filter-popover', onclick: (event) => event.stopPropagation() }, [
+    ...fields.flatMap(([key, control]) => [
+      el('label', {}, headerFilterLabel(spec.column, key)),
+      el('div', { style: 'margin-bottom:8px' }, control),
+    ]),
+    el('div', { className: 'toolbar' }, [
+      el('button', { type: 'button', className: 'primary', onclick: apply }, msg('ui.apply')),
+      el('button', {
+        type: 'button',
+        onclick: async () => {
+          fields.forEach(([key]) => delete view.filters[key]);
+          closeColumnFilter();
+          await renderTransactions(document.querySelector('#app'));
+        },
+      }, msg('ui.clear_filter')),
+    ]),
+  ]);
+  document.body.append(node);
+  const rect = header.getBoundingClientRect();
+  node.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - node.offsetWidth - 8))}px`;
+  node.style.top = `${rect.bottom + 4}px`;
+  activeFilterPopover = { node };
+  document.addEventListener('pointerdown', activeFilterOutside, true);
+  document.addEventListener('keydown', activeFilterEscape);
+  node.querySelector('input,select')?.focus();
+}
+
+function headerFilterLabel(column, key) {
+  if (key === 'booking_from') return msg('ui.from');
+  if (key === 'booking_to') return msg('ui.to');
+  if (key === 'amount_min') return msg('ui.minimum_amount');
+  if (key === 'amount_max') return msg('ui.maximum_amount');
+  if (key === 'text') return msg('ui.search');
+  if (key === 'merchant') return msg('ui.merchant');
+  if (key === 'category_code') return msg('ui.category');
+  if (key === 'tag') return msg('ui.tag');
+  if (key === 'booking_status') return msg('ui.status');
+  return columnLabels(state)[column] || column;
 }
 
 async function changeSort(sortBy) {
@@ -291,6 +407,10 @@ function requestParameters() {
   state.accountIds.forEach((id) => parameters.append('account_id', id));
   for (const [key, value] of Object.entries(view.filters)) {
     if (!value) continue;
+    if (key.startsWith('dimension:')) {
+      parameters.append('dimension', `${key.slice('dimension:'.length)}:${value}`);
+      continue;
+    }
     parameters.append(key, key === 'only_unreviewed' ? 'true' : value);
   }
   return parameters;

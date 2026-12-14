@@ -108,7 +108,7 @@ def transactions(
     recurring: Literal["yes", "no"] | None = None,
     limit: int = 100,
     offset: int = 0,
-    sort_by: Literal["date", "amount", "account", "counterparty", "category"] = "date",
+    sort_by: str = "date",
     sort_direction: Literal["asc", "desc"] = "desc",
 ) -> dict:
     filters = _filters(

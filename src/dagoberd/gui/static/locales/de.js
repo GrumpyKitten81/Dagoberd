@@ -279,6 +279,8 @@ export default {
   "ui.recurring_filter": "Wiederkehrend",
   "ui.recurring_only": "Nur wiederkehrende",
   "ui.recurring_none": "Nur nicht wiederkehrende",
+  "ui.filter_column": "Spalte {label} filtern",
+  "ui.clear_filter": "Leeren",
   "ui.search": "Suche",
   "ui.unreviewed": "Ungeprüft",
   "ui.0_selected": "0 ausgewählt",
