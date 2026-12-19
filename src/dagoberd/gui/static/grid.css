@@ -231,6 +231,47 @@ table.compact-grid tbody tr.selected {
   box-shadow: none;
 }
 
+.column-filter-button {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  z-index: 3;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--muted);
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  box-shadow: none;
+  opacity: 0;
+}
+
+th:hover .column-filter-button,
+.column-filter-button.active {
+  opacity: 1;
+}
+
+.column-filter-button.active {
+  color: var(--accent-strong);
+}
+
+.column-filter-popover {
+  position: fixed;
+  z-index: 60;
+  width: 230px;
+  padding: 0.7rem 0.8rem;
+  font-size: var(--font-size-sm);
+}
+
+.column-filter-popover label {
+  display: block;
+  margin-bottom: 0.15rem;
+  color: var(--muted);
+}
+
 .column-resizer {
   position: absolute;
   top: 20%;

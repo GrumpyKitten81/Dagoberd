@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from collections.abc import Iterable
 from datetime import date
@@ -1344,9 +1345,23 @@ class OrganizationService:
             "amount": "t.amount_minor",
             "account": "a.display_name COLLATE NOCASE",
             "counterparty": "COALESCE(t.counterparty, t.purpose) COLLATE NOCASE",
+            "purpose": "t.purpose COLLATE NOCASE",
+            "merchant": "COALESCE(m.canonical_name, '') COLLATE NOCASE",
+            "booking_status": "t.booking_status",
             "category": "COALESCE(c.name, '') COLLATE NOCASE",
         }
-        if sort_by not in sort_columns:
+        order_parameter: str | None = None
+        order_expression = sort_columns.get(sort_by)
+        if order_expression is None and sort_by.startswith("dimension:"):
+            dimension_code = sort_by.split(":", 1)[1]
+            if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", dimension_code):
+                order_expression = """(SELECT qdv.code FROM ledger_transaction_dimensions qtd
+                                  JOIN ledger_dimensions qd ON qd.id=qtd.dimension_id
+                                  JOIN ledger_dimension_values qdv ON qdv.id=qtd.dimension_value_id
+                                  WHERE qtd.transaction_id=t.id AND qd.code=? COLLATE NOCASE
+                                  ORDER BY qdv.code LIMIT 1)"""
+                order_parameter = dimension_code
+        if order_expression is None:
             raise ValueError("Unsupported transaction sort column")
         direction = sort_direction.lower()
         if direction not in {"asc", "desc"}:
@@ -1354,8 +1369,10 @@ class OrganizationService:
         sql_direction = direction.upper()
         source, parameters = build_transaction_query(filters, account_ids)
         query = f"""{SEARCH_COLUMNS} {source}
-                    ORDER BY {sort_columns[sort_by]} {sql_direction},
+                    ORDER BY {order_expression} {sql_direction},
                              t.id {sql_direction} LIMIT ? OFFSET ?"""
+        if order_parameter is not None:
+            parameters.append(order_parameter)
         parameters.extend((limit, offset))
         with self.repository.database.connect() as connection:
             return [self._decode_record(dict(row)) for row in connection.execute(query, parameters)]

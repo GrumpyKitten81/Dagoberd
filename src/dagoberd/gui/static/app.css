@@ -582,14 +582,56 @@ embed.preview {
   height: 70vh;
 }
 
-.document-card,
-.candidate {
-  padding: 0.65rem 0;
+.document-card {
+  padding: 0.4rem 0;
   border-top: 1px solid var(--border);
 }
 
-.document-card h3 {
+/* Dense row: title and meta on the left, actions right-aligned on the same row. */
+.document-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "title actions"
+    "meta actions";
+  column-gap: 0.9rem;
+  align-items: center;
+}
+
+.document-summary h3 {
+  grid-area: title;
+  margin: 0;
+  font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
+}
+
+.document-meta {
+  grid-area: meta;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+}
+
+.document-summary .toolbar {
+  grid-area: actions;
+  margin: 0;
+}
+
+/* Candidate rows: description left, action buttons in one fixed right column. */
+.candidate {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.9rem;
+  align-items: center;
+  padding: 0.3rem 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--font-size-sm);
+}
+
+.candidate-actions {
+  display: flex;
+  gap: 0.4rem;
+  justify-content: flex-end;
 }
 
 @media (max-width: 1200px) {

@@ -112,6 +112,7 @@ class TransactionSearchFilter:
     classification_sources: tuple[str, ...] = ()
     tags: tuple[str, ...] = ()
     dimensions: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    dimension_absent: tuple[str, ...] = ()
     merchant: str | None = None
     document_status: str | None = None
     only_unreviewed: bool = False

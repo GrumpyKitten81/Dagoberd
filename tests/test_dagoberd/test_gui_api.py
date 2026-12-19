@@ -475,6 +475,107 @@ def test_gui_search_applies_account_and_date_filters(tmp_path):
     assert response.json()["data"]["items"][0]["purpose"] == "New"
 
 
+def test_gui_search_filters_by_recurring_dimension(tmp_path):
+    client, headers, service, account_id = _client(tmp_path)
+    service.create_dimension("recurrence", "Wiederkehrend")
+    service.create_dimension_value("recurrence", "m", "Monatlich")
+    recurring = service.create_manual_transaction(
+        account_id,
+        booking_date=date(2026, 8, 1),
+        amount=Decimal("-10"),
+        purpose="Streaming subscription",
+        idempotency_key="gui-recurring-001",
+    )
+    one_off = service.create_manual_transaction(
+        account_id,
+        booking_date=date(2026, 8, 2),
+        amount=Decimal("-5"),
+        purpose="One-off purchase",
+        idempotency_key="gui-recurring-002",
+    )
+    service.set_transaction_dimension(
+        recurring["id"], "recurrence", "m", expected_version=recurring["version"]
+    )
+
+    only_recurring = client.get("/api/transactions?recurring=yes", headers=headers).json()["data"]
+    assert only_recurring["total"] == 1
+    assert only_recurring["items"][0]["purpose"] == "Streaming subscription"
+
+    only_single = client.get("/api/transactions?recurring=no", headers=headers).json()["data"]
+    assert only_single["total"] == 1
+    assert only_single["items"][0]["purpose"] == "One-off purchase"
+
+    everything = client.get("/api/transactions", headers=headers).json()["data"]
+    assert everything["total"] == 2
+    assert one_off["id"] != recurring["id"]
+
+
+def test_gui_search_supports_extended_sorting(tmp_path):
+    client, headers, service, account_id = _client(tmp_path)
+    service.create_dimension("recurrence", "Wiederkehrend")
+    service.create_dimension_value("recurrence", "m", "Monatlich")
+    rent = service.create_manual_transaction(
+        account_id,
+        booking_date=date(2026, 8, 1),
+        amount=Decimal("-900"),
+        purpose="Rent payment",
+        idempotency_key="gui-sortx-1",
+    )
+    coffee = service.create_manual_transaction(
+        account_id,
+        booking_date=date(2026, 8, 2),
+        amount=Decimal("-3"),
+        purpose="Coffee beans",
+        idempotency_key="gui-sortx-2",
+        booking_status="pending",
+    )
+    service.create_merchant("Aldi")
+    service.create_merchant("Lidl")
+    service.set_transaction_merchant(rent["id"], "Aldi", expected_version=rent["version"])
+    service.set_transaction_merchant(coffee["id"], "Lidl", expected_version=coffee["version"])
+    service.create_manual_transaction(
+        account_id,
+        booking_date=date(2026, 8, 3),
+        amount=Decimal("-80"),
+        purpose="Utilities bill",
+        idempotency_key="gui-sortx-3",
+        dimensions={"recurrence": "m"},
+    )
+
+    def purposes(**params):
+        data = client.get(
+            "/api/transactions", headers=headers, params={"account_id": account_id, **params}
+        ).json()["data"]
+        return [item["purpose"] for item in data["items"]]
+
+    assert purposes(sort_by="purpose", sort_direction="asc") == [
+        "Coffee beans",
+        "Rent payment",
+        "Utilities bill",
+    ]
+    assert purposes(sort_by="merchant", sort_direction="asc") == [
+        "Utilities bill",
+        "Rent payment",
+        "Coffee beans",
+    ]
+    assert purposes(sort_by="merchant", sort_direction="desc") == [
+        "Coffee beans",
+        "Rent payment",
+        "Utilities bill",
+    ]
+    status_order = purposes(sort_by="booking_status", sort_direction="asc")
+    assert status_order[-1] == "Coffee beans"
+    assert sorted(status_order[:2]) == ["Rent payment", "Utilities bill"]
+    dimension_order = purposes(sort_by="dimension:recurrence", sort_direction="desc")
+    assert dimension_order[0] == "Utilities bill"
+    assert sorted(dimension_order[1:]) == ["Coffee beans", "Rent payment"]
+
+    invalid = client.get(
+        "/api/transactions", headers=headers, params={"sort_by": "purpose; DROP TABLE"}
+    )
+    assert invalid.status_code == 400
+
+
 def test_gui_search_supports_stable_sorting(tmp_path):
     client, headers, service, account_id = _client(tmp_path)
     for key, amount in (("first", "2"), ("second", "1"), ("third", "2")):
