@@ -197,7 +197,7 @@ def test_shared_design_assets_and_standalone_html_renderers() -> None:
         assert f"{asset_base}/design/{name}" in index.text
         response = client.get(f"{asset_base}/design/{name}")
         assert response.status_code == 200
-        assert response.text in styles
+        assert response.text.replace("\r\n", "\n") in styles
     empty = pd.DataFrame()
     profile = render_profile_report_html(
         title="Synthetic report",

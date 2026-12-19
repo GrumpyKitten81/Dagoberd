@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -64,7 +65,9 @@ def test_manual_deletion_is_durable_and_idempotent(setup):
     assert result["action"] == "delete"
     assert result["changed"]
     receipt = Path(result["receipt"])
-    assert receipt.stat().st_mode & 0o777 == 0o600
+    assert receipt.is_file()
+    if os.name != "nt":
+        assert receipt.stat().st_mode & 0o777 == 0o600
     assert execute(service, preview) == result
     with pytest.raises(KeyError):
         repo.get_account(account)
