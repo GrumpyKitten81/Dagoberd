@@ -35,6 +35,8 @@ STATUS_QUERY: list[str] = Query(default=[])
 CATEGORY_QUERY: list[str] = Query(default=[])
 TAG_QUERY: list[str] = Query(default=[])
 DIMENSION_QUERY: list[str] = Query(default=[])
+# Recurring transactions/subscriptions are tracked by a value in this dimension.
+RECURRING_DIMENSION = "recurrence"
 
 
 def _context(request: Request) -> GuiContext:
@@ -55,6 +57,7 @@ def _filters(
     merchant: str | None,
     document_status: str | None,
     only_unreviewed: bool,
+    recurring: str | None = None,
 ) -> TransactionSearchFilter:
     dimensions: dict[str, tuple[str, ...]] = {}
     for item in dimension:
@@ -62,6 +65,11 @@ def _filters(
         if not separator or not code or not value:
             raise ValueError("dimension must use code:value")
         dimensions[code] = tuple((*dimensions.get(code, ()), value))
+    dimension_absent: tuple[str, ...] = ()
+    if recurring == "yes":
+        dimensions.setdefault(RECURRING_DIMENSION, ())
+    elif recurring == "no":
+        dimension_absent = (RECURRING_DIMENSION,)
     return TransactionSearchFilter(
         text=text,
         booking_from=booking_from,
@@ -73,6 +81,7 @@ def _filters(
         category_codes=tuple(category_code),
         tags=tuple(tag),
         dimensions=dimensions,
+        dimension_absent=dimension_absent,
         merchant=merchant,
         document_status=document_status,
         only_unreviewed=only_unreviewed,
@@ -96,9 +105,10 @@ def transactions(
     merchant: str | None = None,
     document_status: str | None = None,
     only_unreviewed: bool = False,
+    recurring: Literal["yes", "no"] | None = None,
     limit: int = 100,
     offset: int = 0,
-    sort_by: Literal["date", "amount", "account", "counterparty", "category"] = "date",
+    sort_by: str = "date",
     sort_direction: Literal["asc", "desc"] = "desc",
 ) -> dict:
     filters = _filters(
@@ -115,6 +125,7 @@ def transactions(
         merchant,
         document_status,
         only_unreviewed,
+        recurring,
     )
     scope = AccountScope.selected(account_id) if account_id else AccountScope.all()
     organization = _context(request).organization()
