@@ -62,7 +62,7 @@ def test_design_assets_are_versioned_and_loaded_before_view_styles(tmp_path):
     for name, url in zip(("tokens.css", "components.css"), links[:2], strict=True):
         response = client.get(url)
         assert response.status_code == 200
-        assert response.text == (styles_directory() / name).read_text(encoding="utf-8")
+        assert response.content == (styles_directory() / name).read_bytes()
         assert "immutable" in response.headers["cache-control"]
     gui = tmp_path / "gui"
     design = tmp_path / "design"
