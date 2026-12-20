@@ -115,6 +115,34 @@ def save_form(form):
     expect(form.locator('[role="status"]')).to_be_visible()
 
 
+def test_reference_data_shows_compact_sections_and_a_useful_empty_state(page, admin_gui):
+    def omit_merchants(route):
+        response = route.fetch()
+        payload = response.json()
+        payload["data"]["merchants"] = []
+        route.fulfill(response=response, json=payload)
+
+    page.route("**/api/meta", omit_merchants)
+    page.set_viewport_size({"width": 1280, "height": 900})
+    open_admin(page, admin_gui, selected=False)
+    tags = page.get_by_role("region", name="Tags")
+    merchants = page.get_by_role("region", name="Merchants")
+    expect(page.get_by_role("link", name="Administration guide")).to_have_attribute(
+        "href", "https://github.com/GrumpyKitten81/Dagoberd/blob/main/doc/RUNBOOK.md#administration"
+    )
+    expect(tags.get_by_text("Existing tag")).to_be_visible()
+    expect(tags.get_by_text("0 bookings")).to_be_visible()
+    expect(merchants.get_by_text("No merchants yet.")).to_be_visible()
+    expect(merchants.get_by_role("listitem")).to_have_count(0)
+    assert tags.bounding_box()["x"] < merchants.bounding_box()["x"]
+
+    page.set_viewport_size({"width": 375, "height": 812})
+    assert tags.bounding_box()["y"] < merchants.bounding_box()["y"]
+    merchant_form = merchants.locator("#admin-add-merchant")
+    merchant_form.get_by_text("Add merchant", exact=True).click()
+    expect(merchant_form.get_by_label("Name", exact=True)).to_be_visible()
+
+
 def test_create_forms_normalization_validation_and_existing_entries(page, admin_gui):
     open_admin(page, admin_gui)
     tag = page.locator("#admin-add-tag")

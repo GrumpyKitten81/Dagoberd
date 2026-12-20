@@ -13,6 +13,11 @@ export function renderAdmin(root, hooks = {}) {
     el('p', { className: 'eyebrow' }, msg('ui.administration')),
     el('h1', {}, msg('admin.heading')),
     el('p', {}, msg('admin.intro')),
+    el('a', {
+      href: 'https://github.com/GrumpyKitten81/Dagoberd/blob/main/doc/RUNBOOK.md#administration',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    }, msg('admin.guide')),
   ]));
   const accountRegion = el('section', { id: 'admin-account-region', 'aria-label': msg('admin.account_settings') });
   let renderedAccount = null;
@@ -57,27 +62,41 @@ function inactiveAccountsPanel(controller) {
 
 function referencePanel(controller) {
   const panel = card(msg('admin.reference'), msg('admin.reference_help'), 'admin-reference');
+  const sections = el('div', { className: 'admin-reference-grid' });
   for (const [kind, title, help] of [
     ['tag', msg('ui.tags'), msg('admin.tags_help')],
     ['merchant', msg('admin.merchants'), msg('admin.merchants_help')],
   ]) {
     const section = el('section', { className: 'admin-reference-kind', id: `admin-${kind}s` });
     const list = el('ul', { className: 'admin-reference-list' });
-    const count = el('p', { className: 'muted' });
+    const empty = el('p', { className: 'muted admin-reference-empty' }, msg(`admin.empty_${kind}s`));
+    const count = el('span', { className: 'ui-badge' });
     const sync = () => {
       const entries = kind === 'tag' ? state.metadata.tags : state.metadata.merchants;
-      bind(count, 'textContent', msg('admin.entry_count', { count: entries.length }));
       clear(list);
-      append(list, entries.length ? entries.map((entry) => el('li', {}, entry.name || entry.canonical_name)) : el('li', {}, msg('admin.empty_reference')));
+      list.hidden = !entries.length;
+      empty.hidden = Boolean(entries.length);
+      count.hidden = !entries.length;
+      bind(count, 'textContent', msg('admin.entry_count', { count: entries.length }));
+      append(list, entries.map((entry) => el('li', {}, [
+        el('span', {}, kind === 'tag' ? entry.name : entry.canonical_name),
+        el('small', { className: 'muted' }, msg('admin.reference_usage', { count: entry.transaction_count })),
+      ])));
     };
-    append(section, el('h3', {}, title), el('p', {}, help), count, list, addForm(controller, {
+    const heading = el('h3', { id: `admin-${kind}s-heading` }, title);
+    section.setAttribute('aria-labelledby', heading.id);
+    const create = addForm(controller, {
       id: `admin-add-${kind}`, title: msg(kind === 'tag' ? 'ui.tag' : 'ui.merchant'),
+      summary: msg(`admin.add_${kind}`),
       request: (payload) => api(`/${kind}s`, { method: 'POST', body: JSON.stringify(payload) }),
-    }));
-    append(panel, section);
+    });
+    append(section, el('div', { className: 'admin-reference-heading' }, [heading, count]),
+      el('p', { className: 'admin-reference-description' }, help), create, empty, list);
+    append(sections, section);
     controller.onRefresh(sync);
     sync();
   }
+  append(panel, sections);
   return panel;
 }
 
