@@ -569,13 +569,16 @@ def load_config(
     *,
     overrides: dict[str, Any] | None = None,
     use_environment: bool = True,
+    project_data: dict[str, Any] | None = None,
 ) -> LoadedConfig:
     explicit_path = path is not None
     project_path = Path(path or PROJECT_CONFIG_NAME).resolve()
     if explicit_path and not project_path.is_file():
         raise FileNotFoundError(f"Configuration does not exist: {project_path}")
     data: dict[str, Any] = {}
-    if project_path.is_file():
+    if project_data is not None:
+        data = project_data
+    elif project_path.is_file():
         data = _read_toml(project_path)
     local_path = project_path.with_name(LOCAL_CONFIG_NAME)
     if local_path.is_file():

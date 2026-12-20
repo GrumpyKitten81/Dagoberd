@@ -32,6 +32,8 @@ class WorkspaceCloud:
         if target.exists():
             raise ValueError("New cloud workspace destination must not exist")
         config = self.loaded.config
+        if config.database.path.resolve().is_relative_to(root):
+            raise ValueError("Keep the ledger database outside synchronized cloud storage")
         if any(
             overlaps(target, path)
             for path in (

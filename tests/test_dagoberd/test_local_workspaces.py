@@ -198,6 +198,43 @@ def test_snapshot_roundtrip_without_git_preserves_identity_and_detects_local_con
     assert list(root_a.rglob("*.aex"))
 
 
+@pytest.mark.parametrize("backend", ["snapshot", "cloud"])
+def test_changed_database_path_cannot_move_a_registered_ledger_into_sync(
+    local_registry, tmp_path, capsys, backend
+):
+    root = tmp_path / "synchronized"
+    local_registry.initialize(
+        "local", tmp_path / "local", cloud_root=root if backend == "cloud" else None
+    )
+    loaded = local_registry.load("local")
+    if backend == "snapshot":
+        WorkspaceSync(local_registry, "local").configure(str(root), yes=True)
+    original = loaded.config.database.path.read_bytes()
+    target = root / "incoming-ledger.db"
+    settings = loaded.local_path.read_text() if loaded.local_path.exists() else ""
+    loaded.local_path.write_text(
+        settings + '\n[database]\npath = "' + target.as_posix() + '"\n', encoding="utf-8"
+    )
+    assert main(["--workspace", "local", "accounts", "list"]) != 0
+    capsys.readouterr()
+    assert not target.exists()
+    assert loaded.config.database.path.read_bytes() == original
+
+
+def test_unsafe_cloud_root_is_rejected_before_changing_existing_workspace(local_registry, tmp_path):
+    from dagoberd.workspace_cloud import WorkspaceCloud
+
+    loaded = populate(local_registry, tmp_path / "local")
+    root = loaded.config.database.path.parent
+    before = loaded.config.database.path.read_bytes()
+    with pytest.raises(ValueError, match="outside synchronized cloud storage"):
+        local_registry.initialize("local", loaded.project_path.parent, cloud_root=root)
+    with pytest.raises(ValueError, match="outside synchronized cloud storage"):
+        WorkspaceCloud(local_registry, "local").preview(str(root))
+    assert not loaded.local_path.exists()
+    assert loaded.config.database.path.read_bytes() == before
+
+
 def test_snapshot_failure_corruption_and_branches_do_not_block_local_operations(
     local_registry, tmp_path, monkeypatch
 ):

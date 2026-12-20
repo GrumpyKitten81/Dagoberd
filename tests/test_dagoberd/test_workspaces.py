@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 import tomlkit
@@ -430,5 +431,81 @@ def test_git_preview_commit_push_clone_and_changed_fingerprint(registry, tmp_pat
     service.run(push["preview_id"], push["fingerprint"], yes=True)
     copy_service = WorkspaceGit(other_registry, "copy")
     pull = copy_service.preview("pull")
+    assert pull["files"] == ["note.txt"]
+    assert pull["upstream"] == git(root, "rev-parse", "HEAD")
     copy_service.run(pull["preview_id"], pull["fingerprint"], yes=True)
     assert (tmp_path / "copy" / "note.txt").read_text(encoding="utf-8") == "After"
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="Git is required")
+@pytest.mark.parametrize(
+    "change, error",
+    [
+        ("identity", "registered workspace identity"),
+        ("storage", "storage paths"),
+        ("local-config", "local settings"),
+        ("invalid-database", "no valid workspace ledger"),
+        ("valid-database", None),
+    ],
+)
+def test_git_validates_incoming_workspace_before_updating_checkout(
+    registry, tmp_path, change, error
+):
+    source = tmp_path / "source"
+    registry.initialize("source", source)
+    loaded = registry.load("source")
+    configuration = loaded.project_path
+    ledger = loaded.config.database.path
+    git(source, "init", "-b", "main")
+    git(source, "config", "user.email", "synthetic@example.invalid")
+    git(source, "config", "user.name", "Synthetic Test")
+    git(source, "add", "--", "dagoberd.toml", ".gitignore", "output/dagoberd.db")
+    git(source, "commit", "-m", "Original workspace")
+    receiver = WorkspaceRegistry(tmp_path / "other" / "workspaces.toml")
+    clone = tmp_path / "receiver"
+    clone_workspace(receiver, "receiver", str(source), str(clone))
+    incoming = WorkspaceGit(receiver, "receiver")
+    before = incoming.loaded.config.database.path.read_bytes()
+    before_config = incoming.loaded.project_path.read_bytes()
+    before_head = incoming.status()["head"]
+    stale = incoming.preview("pull")
+
+    if change in {"identity", "storage"}:
+        project = tomlkit.parse(configuration.read_text(encoding="utf-8"))
+        if change == "identity":
+            project["workspace"]["id"] = str(uuid4())
+        else:
+            project["database"] = {"path": "output/another.db"}
+        configuration.write_text(tomlkit.dumps(project), encoding="utf-8")
+        git(source, "add", "--", "dagoberd.toml")
+    elif change == "local-config":
+        loaded.local_path.write_text('[database]\npath = "other.db"\n', encoding="utf-8")
+        git(source, "add", "-f", "--", "dagoberd.local.toml")
+    else:
+        if change == "invalid-database":
+            ledger.write_bytes(b"Synthetic invalid ledger")
+        else:
+            with workspace_operation(loaded, registry):
+                repo = LedgerRepository(LedgerDatabase(ledger))
+                OrganizationService(repo).create_manual_account(
+                    "Synthetic update", account_kind="cash", idempotency_key="incoming-account"
+                )
+        git(source, "add", "--", "output/dagoberd.db")
+    git(source, "commit", "-m", "Incoming workspace changes")
+
+    if error is not None:
+        with pytest.raises(ValueError, match=error):
+            incoming.preview("pull")
+        with pytest.raises(ValueError, match=error):
+            incoming.run(stale["preview_id"], stale["fingerprint"], yes=True)
+        assert incoming.status()["head"] == before_head
+        assert incoming.loaded.config.database.path.read_bytes() == before
+        assert incoming.loaded.project_path.read_bytes() == before_config
+        assert receiver.load("receiver").config.workspace.id == loaded.config.workspace.id
+    else:
+        with pytest.raises(ValueError, match="state changed"):
+            incoming.run(stale["preview_id"], stale["fingerprint"], yes=True)
+        preview = incoming.preview("pull")
+        assert preview["files"] == ["output/dagoberd.db"]
+        incoming.run(preview["preview_id"], preview["fingerprint"], yes=True)
+        assert incoming.loaded.config.database.path.read_bytes() == ledger.read_bytes()

@@ -47,6 +47,7 @@ export function workspaceResult(definition, result, { preview = false, target = 
       fact(facts, msg('management.revision'), result.head.revision ?? result.head);
       fact(facts, msg('management.checksum'), result.head.sha256);
     }
+    fact(facts, msg('management.incoming_revision'), result.upstream);
     if (Array.isArray(result.files)) {
       fact(facts, msg('management.file_count'), result.files.length);
       const files = el('ul', { className: 'workspace-file-list' });

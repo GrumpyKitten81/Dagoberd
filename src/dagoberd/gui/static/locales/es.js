@@ -600,6 +600,7 @@ export default {
   "management.git_changes": "Hay cambios en el directorio de trabajo",
   "management.branch": "Rama",
   "management.revision": "Revisión",
+  "management.incoming_revision": "Revisión entrante",
   "management.base_revision": "Revisión base",
   "management.local_state": "Huella del estado local",
   "management.workspace_identity": "Identidad del espacio",

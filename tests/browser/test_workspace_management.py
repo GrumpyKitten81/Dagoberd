@@ -140,6 +140,12 @@ def test_all_actions_are_reachable_with_only_their_payload_fields(page, gui):
         result = {"workspace_id": workspace, "valid": True}
         if payload["action"] in PREVIEWS:
             result |= {"preview_id": "synthetic-preview", "fingerprint": "synthetic-fingerprint"}
+        if payload["action"] == "git-pull":
+            result |= {
+                "head": "local-revision",
+                "upstream": "incoming-revision",
+                "files": ["note.txt"],
+            }
         route.fulfill(json={"ok": True, "data": result})
 
     page.route("**/api/workspace-actions", respond)
@@ -168,6 +174,11 @@ def test_all_actions_are_reachable_with_only_their_payload_fields(page, gui):
             if action in CONFIRMED:
                 expected["confirmed"] = True
             assert records[-1] == expected, action
+            if action == "git-pull":
+                expect(dialog.locator(".workspace-result-facts")).to_contain_text(
+                    "incoming-revision"
+                )
+                expect(dialog.locator(".workspace-file-list")).to_contain_text("note.txt")
             reached.append(action)
     assert set(reached) == set(FIELDS) and len(reached) == 24
     assert len(confirmations) == len(CONFIRMED)

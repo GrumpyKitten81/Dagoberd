@@ -144,7 +144,7 @@ dagoberd workspaces git private run <push-preview-id> --fingerprint <sha256> --y
 
 Only selected files are committed. Secrets, machine-local settings, locks and SQLite sidecars are excluded. All staged files must appear in the preview. Ledger commits require an exclusive workspace lock, SQLite checkpoint and integrity check. All participating GUI, CLI and MCP operations honor the same lock.
 
-Pull uses `preview pull` followed by `run`; it requires a clean tree and permits only fast-forward updates. Configure the branch's upstream locally before pulling. Changed files, HEAD, index, tracking state or remote destination invalidate previews. A changed configuration or overlapping storage after pull prevents further workspace use until repaired.
+Pull uses `preview pull` followed by `run`. It requires a clean tree and a fast-forward from the configured upstream. The preview lists the incoming revision and changed files. Before updating the checkout, Dagoberd rejects changes to the workspace identity, storage paths or machine-local files and checks any incoming SQLite ledger for consistency and workspace identity. Resolve pending SQLite changes locally before pulling an incoming ledger. Changes to HEAD, the index, tracking state or the remote destination invalidate previews.
 
 There are no automatic commits, merges, rebases, resets or force-pushes. Resolve divergence and conflicts with local Git tools after stopping workspace writers. Git can version files inside the repository only; external cloud files require a separate explicit storage arrangement. Git does not replace encrypted backups. External tools do not honor Dagoberd workspace locks.
 
@@ -173,6 +173,7 @@ configuration are uploaded. For encrypted standalone transfer, use the existing
 password-protected portability backup workflow instead. The live SQLite database,
 WAL/SHM sidecars, machine registry and workspace runtime state stay outside the
 synchronized root. Never place an active workspace in that root.
+Dagoberd checks this boundary again when loading a registered workspace.
 Checksums detect corruption; they do not authenticate an untrusted transport.
 
 Each publication writes `workspaces/<uuid>/<revision>.aex` and a corresponding `.json`

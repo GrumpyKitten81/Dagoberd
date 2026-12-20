@@ -124,7 +124,13 @@ class WorkspaceRegistry:
     def validate(self, loaded: LoadedConfig) -> None:
         identity = str(loaded.config.workspace.id)
         paths = storage_paths(loaded)
+        directory = loaded.project_path.parent.resolve()
+        database = loaded.config.database.path.resolve()
         for entry in self.read().workspaces:
+            if entry.sync_root:
+                root = entry.sync_root.resolve()
+                if directory.is_relative_to(root) or database.is_relative_to(root):
+                    raise ValueError("Keep active workspaces outside synchronized snapshot roots")
             if entry.id == identity:
                 if entry.config_path.resolve() != loaded.project_path.resolve():
                     raise ValueError("Workspace identity is registered at a different path")
@@ -136,6 +142,13 @@ class WorkspaceRegistry:
             if any(overlaps(left, right) for left in paths for right in other_paths):
                 raise ValueError("Workspace storage overlaps another registered workspace")
         cloud = loaded.config.cloud
+        synchronized_files = cloud.root or cloud.workspace
+        if (
+            loaded.config.workspace.id is not None
+            and synchronized_files is not None
+            and database.is_relative_to(synchronized_files.resolve())
+        ):
+            raise ValueError("Keep the ledger database outside synchronized cloud storage")
         if cloud.root is not None:
             expected = cloud.root.resolve() / "workspaces" / identity
             if expected.resolve() != expected:
@@ -190,12 +203,6 @@ class WorkspaceRegistry:
                 overrides = {"workspace": {"id": str(uuid4()), "name": display_name or name}}
                 document["workspace"] = overrides["workspace"]
             loaded = load_config(path, overrides=overrides, use_environment=False)
-            for existing in data.workspaces:
-                if existing.sync_root and (
-                    loaded.project_path.parent.is_relative_to(existing.sync_root.resolve())
-                    or loaded.config.database.path.is_relative_to(existing.sync_root.resolve())
-                ):
-                    raise ValueError("Keep active workspaces outside synchronized snapshot roots")
             identity = str(loaded.config.workspace.id)
             if any(entry.id == identity for entry in data.workspaces):
                 raise ValueError("Workspace identity is already registered")
@@ -286,6 +293,8 @@ class WorkspaceRegistry:
         if cloud_root is not None:
             desired_root = Path(cloud_root).resolve()
             configured = load_config(path, use_environment=False)
+            if configured.config.database.path.resolve().is_relative_to(desired_root):
+                raise ValueError("Keep the ledger database outside synchronized cloud storage")
             if configured.config.cloud.root is not None:
                 if configured.config.cloud.root.resolve() != desired_root:
                     raise ValueError(
