@@ -43,6 +43,8 @@ def sort_workspace(tmp_path_factory):
         balance_date=date(2026, 7, 1),
         idempotency_key="column-filters-cash",
     )
+    for name in ("Synthetic reserve", "Synthetic petty cash"):
+        service.create_manual_account(name, account_kind="cash", idempotency_key=name)
     service.create_dimension("recurrence", "Wiederkehrend")
     service.create_dimension_value("recurrence", "m", "Monatlich")
     rent = service.create_manual_transaction(
@@ -104,8 +106,8 @@ def page_for_sort(sort_workspace):
         page = browser.new_page()
         page.add_init_script(
             """window.localStorage.setItem('dagoberd.transaction-columns-v1', JSON.stringify({
-              visible: ['date', 'booking', 'amount', 'merchant', 'dimension:recurrence'],
-              order: ['date', 'booking', 'amount', 'merchant', 'dimension:recurrence'],
+              visible: ['date', 'account', 'booking', 'amount', 'merchant', 'dimension:recurrence', 'status', 'note'],
+              order: ['date', 'account', 'booking', 'amount', 'merchant', 'dimension:recurrence', 'status', 'note'],
               widths: {}, density: 'compact',
             }));"""
         )
@@ -115,11 +117,32 @@ def page_for_sort(sort_workspace):
         browser.close()
 
 
-def _open_header_filter(page: Page, column: str):
+def _open_header_filter(page: Page, column: str) -> None:
     header = page.locator(f'th[data-column="{column}"]')
-    header.hover()
     header.locator(".column-filter-button").click()
     expect(page.locator(".column-filter-popover")).to_be_visible()
+
+
+def _indicator(page: Page, column: str):
+    return page.locator(f'th[data-column="{column}"] .column-filter-indicator')
+
+
+def test_header_shows_available_and_unavailable_filters_without_hover(page_for_sort: Page) -> None:
+    page = page_for_sort
+    available = _indicator(page, "merchant")
+    unavailable = _indicator(page, "note")
+    expect(available).to_be_visible()
+    expect(available).to_have_css("opacity", "1")
+    expect(available).to_have_attribute("data-filter-state", "available")
+    expect(unavailable).to_be_visible()
+    expect(unavailable).to_have_attribute("data-filter-state", "unavailable")
+    expect(unavailable).to_have_attribute("role", "img")
+    available.focus()
+    available.press("Enter")
+    expect(available).to_have_attribute("aria-expanded", "true")
+    page.keyboard.press("Escape")
+    expect(available).to_have_attribute("aria-expanded", "false")
+    expect(available).to_be_focused()
 
 
 def test_merchant_header_sorts_transactions(page_for_sort: Page) -> None:
@@ -141,20 +164,81 @@ def test_merchant_header_quick_filter(page_for_sort: Page) -> None:
     rows = page.locator("#transaction-body tr")
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("Synthetic coffee beans")
+    expect(_indicator(page, "merchant")).to_have_attribute("data-filter-state", "active")
     chip = page.locator("#active-filters .filter-chip")
     expect(chip).to_have_count(1)
     expect(chip.first).to_contain_text("Lidl")
     chip.first.click()
     expect(rows).to_have_count(3)
     expect(page.locator("#active-filters")).to_be_hidden()
+    expect(_indicator(page, "merchant")).to_have_attribute("data-filter-state", "available")
 
 
 def test_dimension_header_quick_filter(page_for_sort: Page) -> None:
     page = page_for_sort
     _open_header_filter(page, "dimension:recurrence")
-    page.locator(".column-filter-popover select").select_option("m")
+    page.locator(".column-filter-popover select").first.select_option("m")
     page.locator(".column-filter-popover button.primary").click()
     rows = page.locator("#transaction-body tr")
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("Synthetic utilities bill")
     expect(page.locator("#active-filters .filter-chip").first).to_contain_text("m")
+
+
+def test_menu_filters_update_headers_and_preserve_column_filters(page_for_sort: Page) -> None:
+    page = page_for_sort
+    toolbar = page.locator("form.transaction-toolbar")
+    rows = page.locator("#transaction-body tr")
+    dimension = "dimension:recurrence"
+    _open_header_filter(page, dimension)
+    page.locator(".column-filter-popover select").first.select_option("m")
+    page.locator(".column-filter-popover button.primary").click()
+    expect(rows).to_have_count(1)
+
+    toolbar.locator("summary").click()
+    page.locator("#f-amount-max").fill("0")
+    page.locator("#f-document").select_option("unmatched")
+    toolbar.locator("button[type=submit]").click()
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_contain_text("Synthetic utilities bill")
+    for column in ("amount", "status", dimension):
+        expect(_indicator(page, column)).to_have_attribute("data-filter-state", "active")
+    expect(page.locator("#active-filters .filter-chip")).to_have_count(3)
+
+    _open_header_filter(page, dimension)
+    page.locator(".column-filter-popover button").last.click()
+    expect(rows).to_have_count(3)
+    toolbar.locator("summary").click()
+    page.locator("#f-recurring").select_option("yes")
+    toolbar.locator("button[type=submit]").click()
+    expect(rows).to_have_count(1)
+    expect(_indicator(page, dimension)).to_have_attribute("data-filter-state", "active")
+    _open_header_filter(page, dimension)
+    expect(page.locator(".column-filter-popover select").last).to_have_value("yes")
+
+
+def test_account_header_reflects_the_scope_menu(page_for_sort: Page, sort_workspace) -> None:
+    page = page_for_sort
+    base_url, _ = sort_workspace
+    page.goto(f"{base_url}?scope=all&tab=transactions")
+    account = _indicator(page, "account")
+    expect(account).to_have_attribute("data-filter-state", "available")
+    page.locator("#account-scope").click()
+    scope = page.locator(".scope-dialog")
+    scope.get_by_label("Synthetic reserve").uncheck()
+    scope.locator("button.primary").click()
+    expect(account).to_have_attribute("data-filter-state", "active")
+    account.click()
+    expect(scope).to_be_visible()
+    expect(scope.get_by_label("Synthetic reserve")).not_to_be_checked()
+
+
+def test_text_search_marks_columns_it_includes(page_for_sort: Page) -> None:
+    page = page_for_sort
+    page.locator("#f-text").fill("coffee")
+    page.locator("form.transaction-toolbar button[type=submit]").click()
+    expect(page.locator("#transaction-body tr")).to_have_count(1)
+    for column in ("booking", "merchant", "note", "dimension:recurrence"):
+        expect(_indicator(page, column)).to_have_attribute("data-filter-state", "active")
+    expect(_indicator(page, "note")).to_have_attribute("role", "img")
+    expect(_indicator(page, "amount")).to_have_attribute("data-filter-state", "available")

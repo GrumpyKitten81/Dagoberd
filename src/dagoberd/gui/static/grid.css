@@ -219,10 +219,26 @@ table.compact-grid tbody tr.selected {
   box-shadow: none;
 }
 
-.sort-button {
-  width: 100%;
+.column-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
   min-height: 31px;
-  padding: 0.2rem 0.42rem;
+  padding: 0.15rem 0.42rem;
+}
+
+.column-heading > .sort-button,
+.column-heading-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.column-heading > .sort-button {
+  min-height: 26px;
+  padding: 0;
   color: inherit;
   text-align: left;
   border: 0;
@@ -231,31 +247,40 @@ table.compact-grid tbody tr.selected {
   box-shadow: none;
 }
 
-.column-filter-button {
-  position: absolute;
-  top: 50%;
-  right: 8px;
-  z-index: 3;
-  width: 18px;
-  height: 18px;
+.column-heading > .column-filter-indicator {
+  display: grid;
+  flex: 0 0 24px;
+  height: 24px;
+  min-height: 24px;
   padding: 0;
-  font-size: 10px;
-  line-height: 1;
-  color: var(--muted);
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
+  place-items: center;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
   box-shadow: none;
-  opacity: 0;
 }
 
-th:hover .column-filter-button,
-.column-filter-button.active {
-  opacity: 1;
+.column-filter-indicator svg {
+  width: 15px;
+  height: 15px;
 }
 
-.column-filter-button.active {
+.column-heading > .column-filter-indicator[data-filter-state="active"] {
   color: var(--accent-strong);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.column-heading > .column-filter-indicator[data-filter-state="unavailable"] {
+  color: var(--muted);
+  border-color: transparent;
+  background: transparent;
+}
+
+.column-heading > .column-filter-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .column-filter-popover {
@@ -267,8 +292,9 @@ th:hover .column-filter-button,
 }
 
 .column-filter-popover label {
-  display: block;
-  margin-bottom: 0.15rem;
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
   color: var(--muted);
 }
 

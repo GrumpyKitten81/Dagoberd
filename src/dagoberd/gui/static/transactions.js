@@ -1,5 +1,5 @@
 import { builtinLabel, statusLabel, msg, joinMessages, bind, number, date } from './i18n.js';
-import { append, clear, dialog, el, formatAmount, notify } from './dom.js';
+import { append, clear, dialog, el, formatAmount, notify, svg } from './dom.js';
 import { explainDialog } from './classification.js';
 import { assignDocumentDialog } from './documents.js';
 import { api, isManualAccount, state } from './store.js';
@@ -34,6 +34,7 @@ window.addEventListener('resize', syncTransactionPageHeight);
 export async function renderTransactions(root) {
   if (view.closeBulkInspector && !view.closeBulkInspector()) return;
   view.closeBulkInspector = null;
+  closeColumnFilter();
   if (state.transactionFilters) {
     view.filters = { ...state.transactionFilters };
     state.transactionFilters = null;
@@ -124,15 +125,11 @@ function advancedFilters() {
     'f-tag', state.options.tag.map((value) => [value, value]), view.filters.tag || ''
   );
   const status = simpleSelect(
-    'f-status', state.metadata.booking_statuses.map((value) => [value, statusLabel(value)]), view.filters.booking_status || ''
+    'f-status', bookingStatusEntries(), view.filters.booking_status
   );
-  const documentStatus = simpleSelect('f-document', [['matched', statusLabel('matched')], ['unmatched', statusLabel('open')]], view.filters.document_status || '');
+  const documentStatus = simpleSelect('f-document', documentStatusEntries(), view.filters.document_status);
   const recurrence = (state.metadata.dimensions || []).find((item) => item.code === 'recurrence');
-  const recurringSelect = el('select', { id: 'f-recurring' }, [
-    el('option', { value: '' }, msg('filter.all')),
-    el('option', { value: 'yes', selected: view.filters.recurring === 'yes' }, msg("ui.recurring_only")),
-    el('option', { value: 'no', selected: view.filters.recurring === 'no' }, msg("ui.recurring_none")),
-  ]);
+  const recurringSelect = simpleSelect('f-recurring', recurringEntries(), view.filters.recurring);
   return el('details', { className: 'filter-popover' }, [
     el('summary', {}, msg("ui.more_filters")),
     el('div', { className: 'ui-card filter-popover-content' }, [
@@ -212,33 +209,72 @@ function selectionHeader() {
 }
 
 function headerCell(column) {
-  const labels = columnLabels(state);
+  const label = columnLabels(state)[column];
   const sortable = sortKey(column);
   const content = sortable ? el('button', {
     type: 'button',
     className: 'sort-button',
     onclick: () => changeSort(sortable),
-    ariaLabel: msg("ui.sort_by", { label: labels[column] }),
-  }, msg("transactions.sort_heading", { label: labels[column], direction: view.sortBy === sortable ? view.sortDirection === 'asc' ? ' ↑' : ' ↓' : '' })) : labels[column];
+    ariaLabel: msg("ui.sort_by", { label }),
+  }, msg("transactions.sort_heading", { label, direction: view.sortBy === sortable ? view.sortDirection === 'asc' ? ' ↑' : ' ↓' : '' })) : el('span', { className: 'column-heading-label' }, label);
   const filterSpec = columnFilterSpec(column);
-  const cell = el('th', {
+  const active = filterSpec?.fields.some(([key]) => Boolean(view.filters[key]))
+    || (column === 'account' && state.accountIds.length > 0);
+  const includedInSearch = Boolean(view.filters.text) && (
+    ['category', 'merchant', 'tags', 'note'].includes(column) || column.startsWith('dimension:')
+  );
+  const available = column === 'account' || filterSpec?.fields.some(([, control]) =>
+    control.tagName !== 'SELECT' || control.options.length > 1
+  ) || Boolean(filterSpec && active);
+  const filterState = active || includedInSearch ? 'active' : available ? 'available' : 'unavailable';
+  const filterLabel = msg(
+    active ? 'ui.column_filter_active'
+      : includedInSearch ? 'ui.column_filter_in_search'
+        : available ? 'ui.filter_column' : 'ui.column_filter_unavailable',
+    { label },
+  );
+  const indicator = {
+    className: 'column-filter-indicator',
+    dataset: { filterState },
+    title: filterLabel,
+    ariaLabel: filterLabel,
+  };
+  const icon = columnFilterIcon(filterState);
+  return el('th', {
     dataset: { column },
+    scope: 'col',
     style: preferences.widths[column] ? `width:${preferences.widths[column]}px` : '',
   }, [
-    content,
-    filterSpec ? el('button', {
-      type: 'button',
-      className: `column-filter-button${Object.keys(Object.fromEntries(filterSpec.fields)).some((key) => view.filters[key]) ? ' active' : ''}`,
-      title: msg("ui.filter_column", { label: labels[column] }),
-      ariaLabel: msg("ui.filter_column", { label: labels[column] }),
-      onclick: (event) => {
-        event.stopPropagation();
-        openColumnFilter(filterSpec, cell);
-      },
-    }, '⏷') : '',
+    el('div', { className: 'column-heading' }, [
+      content,
+      available ? el('button', {
+        ...indicator,
+        type: 'button',
+        className: 'column-filter-indicator column-filter-button',
+        ariaExpanded: column === 'account' ? null : 'false',
+        ariaHasPopup: column === 'account' ? 'dialog' : null,
+        onclick: (event) => {
+          if (column === 'account') document.querySelector('#account-scope').click();
+          else openColumnFilter(columnFilterSpec(column), event.currentTarget);
+        },
+      }, icon) : el('span', { ...indicator, role: 'img' }, icon),
+    ]),
     el('span', { className: 'column-resizer', onpointerdown: (event) => resizeColumn(event, column) }),
   ]);
-  return cell;
+}
+
+function columnFilterIcon(filterState) {
+  return svg('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' }, [
+    svg('path', {
+      d: 'M2 3h12l-4.8 5.2v4.2l-2.4 1.2V8.2z',
+      fill: filterState === 'active' ? 'currentColor' : 'none',
+      stroke: 'currentColor',
+      'stroke-linejoin': 'round',
+    }),
+    filterState === 'unavailable' ? svg('path', {
+      d: 'M2 13.5 14 2.5', stroke: 'currentColor', 'stroke-width': '1.5',
+    }) : null,
+  ]);
 }
 
 function sortKey(column) {
@@ -252,8 +288,7 @@ function sortKey(column) {
 
 function columnFilterSpec(column) {
   const text = (key, type = 'text') => [key, el('input', {
-    type, value: view.filters[key] || '',
-    style: 'width:100%',
+    type, value: view.filters[key] || '', step: type === 'number' ? '0.01' : null,
   })];
   const select = (key, pairs) => [key, simpleSelect('', pairs, view.filters[key] || '')];
   if (column === 'date') return { column, fields: [text('booking_from', 'date'), text('booking_to', 'date')] };
@@ -262,52 +297,78 @@ function columnFilterSpec(column) {
   if (column === 'merchant') return { column, fields: [text('merchant')] };
   if (column === 'category') return { column, fields: [select('category_code', categoryEntries())] };
   if (column === 'tags') return { column, fields: [select('tag', state.options.tag.map((value) => [value, value]))] };
-  if (column === 'booking_status') {
-    return { column, fields: [select('booking_status', state.metadata.booking_statuses.map((value) => [value, statusLabel(value)]))] };
-  }
+  if (column === 'booking_status') return { column, fields: [select('booking_status', bookingStatusEntries())] };
+  if (column === 'status') return {
+    column,
+    fields: [
+      select('booking_status', bookingStatusEntries()),
+      select('document_status', documentStatusEntries()),
+      ['only_unreviewed', simpleSelect('', [['yes', msg('ui.yes')]], view.filters.only_unreviewed ? 'yes' : '')],
+    ],
+  };
   if (column.startsWith('dimension:')) {
     const code = column.slice('dimension:'.length);
     return {
       column,
-      fields: [select(column, (state.options.dimension_value[code] || []).map((entry) => [entry.code, entry.name]))],
+      fields: [
+        select(column, (state.options.dimension_value[code] || []).map((entry) => [entry.code, entry.name])),
+        ...(code === 'recurrence' ? [select('recurring', recurringEntries())] : []),
+      ],
     };
   }
   return null;
 }
 
+function bookingStatusEntries() {
+  return state.metadata.booking_statuses.map((value) => [value, statusLabel(value)]);
+}
+
+function documentStatusEntries() {
+  return [['matched', statusLabel('matched')], ['unmatched', statusLabel('open')]];
+}
+
+function recurringEntries() {
+  return [['yes', msg('ui.recurring_only')], ['no', msg('ui.recurring_none')]];
+}
+
 function closeColumnFilter() {
   if (!activeFilterPopover) return;
   activeFilterPopover.node.remove();
+  activeFilterPopover.trigger.ariaExpanded = 'false';
   activeFilterPopover = null;
   document.removeEventListener('pointerdown', activeFilterOutside, true);
   document.removeEventListener('keydown', activeFilterEscape);
 }
 
 function activeFilterOutside(event) {
-  if (activeFilterPopover && !activeFilterPopover.node.contains(event.target)) closeColumnFilter();
+  if (!activeFilterPopover.node.contains(event.target) && !activeFilterPopover.trigger.contains(event.target)) {
+    closeColumnFilter();
+  }
 }
 
 function activeFilterEscape(event) {
-  if (event.key === 'Escape') closeColumnFilter();
+  if (event.key !== 'Escape') return;
+  const trigger = activeFilterPopover.trigger;
+  closeColumnFilter();
+  trigger.focus();
 }
 
-function openColumnFilter(spec, header) {
+function openColumnFilter(spec, trigger) {
+  const alreadyOpen = activeFilterPopover?.trigger === trigger;
   closeColumnFilter();
-  const fields = spec.fields.map(([key, control]) => [key, control]);
+  if (alreadyOpen) return;
+  const { fields } = spec;
   const apply = async () => {
     for (const [key, control] of fields) {
       const value = control.value.trim();
-      if (value) view.filters[key] = value;
+      if (value) view.filters[key] = key === 'only_unreviewed' ? true : value;
       else delete view.filters[key];
     }
     closeColumnFilter();
     await renderTransactions(document.querySelector('#app'));
   };
   const node = el('div', { className: 'ui-card column-filter-popover', onclick: (event) => event.stopPropagation() }, [
-    ...fields.flatMap(([key, control]) => [
-      el('label', {}, headerFilterLabel(spec.column, key)),
-      el('div', { style: 'margin-bottom:8px' }, control),
-    ]),
+    ...fields.map(([key, control]) => labelled(headerFilterLabel(spec.column, key), control)),
     el('div', { className: 'toolbar' }, [
       el('button', { type: 'button', className: 'primary', onclick: apply }, msg('ui.apply')),
       el('button', {
@@ -321,10 +382,11 @@ function openColumnFilter(spec, header) {
     ]),
   ]);
   document.body.append(node);
-  const rect = header.getBoundingClientRect();
+  const rect = trigger.getBoundingClientRect();
   node.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - node.offsetWidth - 8))}px`;
   node.style.top = `${rect.bottom + 4}px`;
-  activeFilterPopover = { node };
+  activeFilterPopover = { node, trigger };
+  trigger.ariaExpanded = 'true';
   document.addEventListener('pointerdown', activeFilterOutside, true);
   document.addEventListener('keydown', activeFilterEscape);
   node.querySelector('input,select')?.focus();
@@ -340,6 +402,9 @@ function headerFilterLabel(column, key) {
   if (key === 'category_code') return msg('ui.category');
   if (key === 'tag') return msg('ui.tag');
   if (key === 'booking_status') return msg('ui.status');
+  if (key === 'document_status') return msg('ui.document');
+  if (key === 'only_unreviewed') return msg('ui.unreviewed_only');
+  if (key === 'recurring') return msg('ui.recurring_filter');
   return columnLabels(state)[column] || column;
 }
 
@@ -354,14 +419,19 @@ async function changeSort(sortBy) {
 
 function collectFilters() {
   const value = (id) => document.querySelector(`#${id}`)?.value.trim() || '';
-  const filters = {};
+  const filters = { ...view.filters };
   for (const [id, key] of [
     ['f-text', 'text'], ['f-from', 'booking_from'], ['f-to', 'booking_to'],
     ['f-amount-min', 'amount_min'], ['f-amount-max', 'amount_max'], ['f-merchant', 'merchant'],
     ['f-category', 'category_code'], ['f-tag', 'tag'], ['f-status', 'booking_status'],
     ['f-document', 'document_status'], ['f-recurring', 'recurring'],
-  ]) if (value(id)) filters[key] = value(id);
+  ]) {
+    const field = value(id);
+    if (field) filters[key] = field;
+    else delete filters[key];
+  }
   if (document.querySelector('#f-unreviewed')?.checked) filters.only_unreviewed = true;
+  else delete filters.only_unreviewed;
   view.filters = filters;
 }
 
