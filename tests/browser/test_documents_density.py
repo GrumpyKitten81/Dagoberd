@@ -148,6 +148,9 @@ def test_documents_render_one_dense_row_each(page, documents_workspace):
     page.set_viewport_size({"width": 1280, "height": 900})
     mock_documents_api(page)
     open_documents_tab(page, base, account_id)
+    expect(page.locator(".document-card").first).to_have_css(
+        "border-top-color", "rgb(213, 221, 216)"
+    )
     rows = page.locator(".document-card").evaluate_all(
         """nodes => nodes.map(node => {
             const card = node.getBoundingClientRect();
@@ -185,3 +188,25 @@ def test_candidate_action_buttons_align_across_rows(page, documents_workspace):
     assert len(boxes) == 2
     assert abs(boxes[0]["x"] - boxes[1]["x"]) <= 1, boxes
     assert abs(boxes[0]["right"] - boxes[1]["right"]) <= 1, boxes
+
+
+def test_document_actions_leave_full_width_for_mobile_text(page, documents_workspace):
+    base, account_id = documents_workspace
+    page.set_viewport_size({"width": 375, "height": 800})
+    page.add_init_script("localStorage.setItem('dagoberd.gui-language', 'de')")
+    mock_documents_api(page)
+    open_documents_tab(page, base, account_id)
+    card = page.locator(".document-card").first
+    metadata = card.locator(".document-meta").inner_text().split(" · ")
+    assert len(metadata) == 3 and all(metadata)
+    assert card.evaluate(
+        """node => {
+            const title = node.querySelector('h3').getBoundingClientRect();
+            const meta = node.querySelector('.document-meta').getBoundingClientRect();
+            const actions = node.querySelector('.toolbar').getBoundingClientRect();
+            return title.width >= actions.width - 1 && meta.bottom <= actions.top;
+        }"""
+    )
+    card.locator(".toolbar button").first.click()
+    expect(card.locator(".candidate")).to_have_count(2)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

@@ -1,4 +1,4 @@
-import { append, clear, el, svg } from './dom.js';
+import { append, clear, el, positionPopover, svg } from './dom.js';
 import { bind, getLanguage, languages, msg, setLanguage } from './i18n.js';
 
 // Local SVGs keep the language cues consistent without network or emoji fonts.
@@ -20,7 +20,7 @@ function flag(code) {
 export function initializeLanguagePicker() {
   const button = document.querySelector('#language-switcher');
   const menu = el('div', {
-    id: 'language-menu', className: 'language-menu', popover: 'auto',
+    id: 'language-menu', className: 'ui-card ui-popover language-menu', popover: 'auto',
     role: 'menu', ariaLabel: msg('language.label'),
   });
   const items = Object.entries(languages).map(([code, name]) => el('button', {
@@ -34,12 +34,7 @@ export function initializeLanguagePicker() {
     if (isOpen()) menu.hidePopover();
     if (restoreFocus) button.focus();
   };
-  const position = () => {
-    const bounds = button.getBoundingClientRect();
-    const gap = 8;
-    menu.style.left = `${Math.max(gap, Math.min(bounds.right - menu.offsetWidth, innerWidth - menu.offsetWidth - gap))}px`;
-    menu.style.top = `${Math.max(gap, Math.min(bounds.bottom + gap, innerHeight - menu.offsetHeight - gap))}px`;
-  };
+  const position = () => positionPopover(menu, button, { alignEnd: true });
   const update = () => {
     const code = getLanguage();
     clear(button);

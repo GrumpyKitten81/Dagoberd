@@ -14,22 +14,12 @@
 .admin-reference-kind {
   min-width: 0;
   padding: var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--surface-muted);
 }
 .admin-reference-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); }
 .admin-reference-heading h3 { margin: 0; }
 .admin-reference-heading [hidden] { display: none; }
 .admin-reference-description, .admin-reference-empty { margin: var(--space-2) 0; }
 .admin-reference-kind .admin-add { margin: var(--space-2) 0; }
-.admin-reference-kind .admin-add > summary {
-  width: fit-content;
-  max-width: 100%;
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-}
 .admin-reference-list { margin: 0; padding: 0; max-height: 15rem; overflow: auto; list-style: none; }
 .admin-reference-list li {
   display: flex;
@@ -37,11 +27,9 @@
   justify-content: space-between;
   align-items: baseline;
   gap: var(--space-1) var(--space-3);
-  padding-block: var(--space-2);
-  border-top: 1px solid var(--border);
 }
 .admin-add { max-width: 42rem; margin-block: var(--space-3); }
-.admin-add > summary, .admin-picker > summary { padding: var(--space-2); cursor: pointer; color: var(--accent-strong); font-weight: var(--weight-semibold); }
+.admin-add > summary:not(.ui-disclosure-button), .admin-picker > summary { padding: var(--space-2); cursor: pointer; color: var(--accent-strong); font-weight: var(--weight-semibold); }
 .admin-form { max-width: 42rem; min-width: 0; }
 .admin-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
 .admin-field { display: grid; gap: var(--space-1); margin-block: var(--space-3); }

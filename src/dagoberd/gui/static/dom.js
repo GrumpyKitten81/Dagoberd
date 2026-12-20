@@ -95,6 +95,19 @@ export function formatAmount(minorUnits, currency) {
   return amount(minorUnits, currency);
 }
 
+export function positionPopover(node, trigger, { alignEnd = false } = {}) {
+  const bounds = trigger.getBoundingClientRect();
+  const gap = 8;
+  const left = alignEnd ? bounds.right - node.offsetWidth : bounds.left;
+  node.style.left = `${Math.max(gap, Math.min(left, innerWidth - node.offsetWidth - gap))}px`;
+  node.style.maxHeight = '';
+  const below = innerHeight - bounds.bottom - gap * 2;
+  const above = bounds.top - gap * 2;
+  const opensAbove = below < node.offsetHeight && above > below;
+  node.style.maxHeight = `${Math.max(0, opensAbove ? above : below)}px`;
+  node.style.top = `${opensAbove ? bounds.top - gap - node.offsetHeight : bounds.bottom + gap}px`;
+}
+
 export function notify(message, kind = 'info') {
   const banner = document.querySelector('#notice');
   clear(banner);

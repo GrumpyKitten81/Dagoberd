@@ -63,6 +63,7 @@
   --radius-card: 10px;
   --radius-dialog: 14px;
   --radius-pill: 999px;
+  --icon-control-size: 1.5rem;
   --motion-duration: 120ms;
   --motion-easing: ease;
 }

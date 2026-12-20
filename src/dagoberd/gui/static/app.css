@@ -582,11 +582,6 @@ embed.preview {
   height: 70vh;
 }
 
-.document-card {
-  padding: 0.4rem 0;
-  border-top: 1px solid var(--border);
-}
-
 /* Dense row: title and meta on the left, actions right-aligned on the same row. */
 .document-summary {
   display: grid;
@@ -594,7 +589,7 @@ embed.preview {
   grid-template-areas:
     "title actions"
     "meta actions";
-  column-gap: 0.9rem;
+  column-gap: var(--space-4);
   align-items: center;
 }
 
@@ -621,17 +616,35 @@ embed.preview {
 .candidate {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 0.9rem;
+  column-gap: var(--space-4);
   align-items: center;
-  padding: 0.3rem 0;
-  border-top: 1px solid var(--border);
   font-size: var(--font-size-sm);
 }
 
 .candidate-actions {
   display: flex;
-  gap: 0.4rem;
+  gap: var(--space-2);
   justify-content: flex-end;
+}
+
+@media (max-width: 480px) {
+  .document-summary {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "title" "meta" "actions";
+  }
+
+  .document-summary .toolbar {
+    justify-content: flex-end;
+    margin-top: var(--space-1);
+  }
+
+  .candidate {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-1);
+    overflow-wrap: anywhere;
+  }
+
+  .candidate-actions { flex-wrap: wrap; }
 }
 
 @media (max-width: 1200px) {

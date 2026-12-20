@@ -1,5 +1,5 @@
 import { builtinLabel, statusLabel, msg, joinMessages, bind, number, date } from './i18n.js';
-import { append, clear, dialog, el, formatAmount, notify, svg } from './dom.js';
+import { append, clear, dialog, el, formatAmount, notify, positionPopover, svg } from './dom.js';
 import { explainDialog } from './classification.js';
 import { assignDocumentDialog } from './documents.js';
 import { api, isManualAccount, state } from './store.js';
@@ -131,8 +131,8 @@ function advancedFilters() {
   const recurrence = (state.metadata.dimensions || []).find((item) => item.code === 'recurrence');
   const recurringSelect = simpleSelect('f-recurring', recurringEntries(), view.filters.recurring);
   return el('details', { className: 'filter-popover' }, [
-    el('summary', {}, msg("ui.more_filters")),
-    el('div', { className: 'ui-card filter-popover-content' }, [
+    el('summary', { className: 'ui-disclosure-button' }, msg("ui.more_filters")),
+    el('div', { className: 'ui-card ui-popover filter-popover-content' }, [
       labelled(msg("ui.minimum_amount"), el('input', { id: 'f-amount-min', type: 'number', step: '0.01', value: view.filters.amount_min || '' })),
       labelled(msg("ui.maximum_amount"), el('input', { id: 'f-amount-max', type: 'number', step: '0.01', value: view.filters.amount_max || '' })),
       labelled(msg("ui.merchant"), el('input', { id: 'f-merchant', value: view.filters.merchant || '' })),
@@ -211,12 +211,16 @@ function selectionHeader() {
 function headerCell(column) {
   const label = columnLabels(state)[column];
   const sortable = sortKey(column);
+  const sortDirection = view.sortBy === sortable ? view.sortDirection : null;
   const content = sortable ? el('button', {
     type: 'button',
     className: 'sort-button',
     onclick: () => changeSort(sortable),
     ariaLabel: msg("ui.sort_by", { label }),
-  }, msg("transactions.sort_heading", { label, direction: view.sortBy === sortable ? view.sortDirection === 'asc' ? ' ↑' : ' ↓' : '' })) : el('span', { className: 'column-heading-label' }, label);
+  }, [
+    el('span', { className: 'column-heading-label' }, label),
+    sortDirection ? el('span', { 'aria-hidden': 'true' }, sortDirection === 'asc' ? '↑' : '↓') : null,
+  ]) : el('span', { className: 'column-heading-label' }, label);
   const filterSpec = columnFilterSpec(column);
   const active = filterSpec?.fields.some(([key]) => Boolean(view.filters[key]))
     || (column === 'account' && state.accountIds.length > 0);
@@ -234,7 +238,7 @@ function headerCell(column) {
     { label },
   );
   const indicator = {
-    className: 'column-filter-indicator',
+    className: `ui-icon-control column-filter-indicator${filterState === 'available' ? '' : ` ui-icon-control--${filterState}`}`,
     dataset: { filterState },
     title: filterLabel,
     ariaLabel: filterLabel,
@@ -243,6 +247,7 @@ function headerCell(column) {
   return el('th', {
     dataset: { column },
     scope: 'col',
+    'aria-sort': sortDirection && (sortDirection === 'asc' ? 'ascending' : 'descending'),
     style: preferences.widths[column] ? `width:${preferences.widths[column]}px` : '',
   }, [
     el('div', { className: 'column-heading' }, [
@@ -250,7 +255,7 @@ function headerCell(column) {
       available ? el('button', {
         ...indicator,
         type: 'button',
-        className: 'column-filter-indicator column-filter-button',
+        className: `${indicator.className} column-filter-button`,
         ariaExpanded: column === 'account' ? null : 'false',
         ariaHasPopup: column === 'account' ? 'dialog' : null,
         onclick: (event) => {
@@ -367,7 +372,7 @@ function openColumnFilter(spec, trigger) {
     closeColumnFilter();
     await renderTransactions(document.querySelector('#app'));
   };
-  const node = el('div', { className: 'ui-card column-filter-popover', onclick: (event) => event.stopPropagation() }, [
+  const node = el('div', { className: 'ui-card ui-popover column-filter-popover', onclick: (event) => event.stopPropagation() }, [
     ...fields.map(([key, control]) => labelled(headerFilterLabel(spec.column, key), control)),
     el('div', { className: 'toolbar' }, [
       el('button', { type: 'button', className: 'primary', onclick: apply }, msg('ui.apply')),
@@ -382,9 +387,7 @@ function openColumnFilter(spec, trigger) {
     ]),
   ]);
   document.body.append(node);
-  const rect = trigger.getBoundingClientRect();
-  node.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - node.offsetWidth - 8))}px`;
-  node.style.top = `${rect.bottom + 4}px`;
+  positionPopover(node, trigger);
   activeFilterPopover = { node, trigger };
   trigger.ariaExpanded = 'true';
   document.addEventListener('pointerdown', activeFilterOutside, true);
@@ -787,7 +790,7 @@ function showRowMenu(item, event) {
   event.preventDefault();
   document.querySelector('.row-context-menu')?.remove();
   const menu = el('div', {
-    className: 'ui-card row-context-menu',
+    className: 'ui-card ui-popover row-context-menu',
     style: `left:${Math.min(event.clientX, window.innerWidth - 210)}px;top:${Math.min(event.clientY, window.innerHeight - 160)}px`,
   }, [
     el('button', { type: 'button', onclick: () => { menu.remove(); showDetail(item.id); } }, msg("ui.open_details")),

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from importlib.resources import files
 
 import pandas as pd
 import pytest
@@ -42,6 +43,8 @@ def _luminance(name: str) -> float:
         ("negative", "negative-soft", 4.5),
         ("warning", "warning-soft", 4.5),
         ("accent", "surface", 3),
+        ("accent-strong", "accent-soft", 4.5),
+        ("muted", "surface", 4.5),
         ("border-strong", "surface", 3),
     ],
 )
@@ -74,6 +77,43 @@ def test_design_assets_are_versioned_and_loaded_before_view_styles(tmp_path):
     before = _static_asset_version(gui, design)
     token_file.write_text(":root {--accent: #08554f;}", encoding="utf-8")
     assert _static_asset_version(gui, design) != before
+
+
+def test_view_and_report_styles_use_shared_colors_and_font_stacks():
+    static = files("dagoberd.gui").joinpath("static")
+    styles = [asset for asset in static.iterdir() if asset.name.endswith(".css")]
+    styles.append(styles_directory() / "report.css")
+    declaration = re.compile(r"(?=[{;]\s*([\w-]+)\s*:\s*([^;{}]+))")
+    literal_color = re.compile(
+        r"#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(",
+        re.IGNORECASE,
+    )
+    for asset in styles:
+        css = re.sub(r"/\*.*?\*/", "", asset.read_text(encoding="utf-8"), flags=re.DOTALL)
+        # A zero-width lookahead also reads consecutive declarations in a single rule.
+        for name, value in declaration.findall(css):
+            value = value.strip()
+            assert not literal_color.search(value), f"{asset.name}: {name}: {value}"
+            if name in {
+                "color",
+                "background",
+                "background-color",
+                "fill",
+                "stroke",
+            } and re.fullmatch(r"[a-z]+", value, re.IGNORECASE):
+                assert value in {
+                    "inherit",
+                    "initial",
+                    "unset",
+                    "revert",
+                    "none",
+                    "transparent",
+                    "currentColor",
+                }, f"{asset.name}: {name}: {value}"
+            if name in {"font", "font-family"}:
+                assert value == "inherit" or re.search(r"var\(--font-(?:family|mono)\)", value), (
+                    f"{asset.name}: {name}: {value}"
+                )
 
 
 def test_analysis_html_embeds_shared_styles_and_preserves_safe_json():

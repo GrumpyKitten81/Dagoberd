@@ -83,14 +83,12 @@ async function refresh(inbox) {
 
 function documentCard(document, inbox) {
   const candidates = el('div', { className: 'candidates' });
-  const meta = [
+  const meta = joinMessages([
     msg("documents.status", { status: statusLabel(document.status) }),
-    document.amount_minor === null
-      ? ''
-      : msg('documents.amount', {amount: formatAmount(document.amount_minor, document.currency)}),
-    document.document_date ? msg('documents.date', {date: date(document.document_date)}) : '',
-  ].filter(Boolean).join(' · ');
-  return el('article', { className: 'document-card' }, [
+    document.amount_minor === null ? null : formatAmount(document.amount_minor, document.currency),
+    document.document_date ? date(document.document_date) : null,
+  ].filter(Boolean), ' · ');
+  return el('article', { className: 'ui-list-row ui-list-row--compact document-card' }, [
     el('div', { className: 'document-summary' }, [
       el('h3', {}, document.filename),
       el('p', { className: 'document-meta' }, meta),
@@ -121,7 +119,7 @@ function renderCandidates(target, matches, inbox) {
   }
   for (const match of matches) {
     append(target,
-      el('div', { className: 'candidate' }, [
+      el('div', { className: 'ui-list-row ui-list-row--compact candidate' }, [
         el('span', {}, msg("ui.score_status", { score: number(match.score, {minimumFractionDigits: 2, maximumFractionDigits: 2}), reasons: joinMessages(match.reasons.map(diagnostic), ', '), status: statusLabel(match.status) })),
         el('div', { className: 'candidate-actions' },
           ['accept', 'reject'].map((decision) =>

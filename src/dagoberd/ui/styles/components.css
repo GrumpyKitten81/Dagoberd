@@ -60,6 +60,59 @@ button.primary:hover:not(:disabled) { border-color: var(--accent-strong); backgr
   box-shadow: var(--shadow-sm);
 }
 
+.ui-card--inset {
+  background: var(--surface-muted);
+  box-shadow: none;
+}
+
+.ui-card.ui-popover { box-shadow: var(--shadow-md); }
+
+.ui-disclosure-button {
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--space-2);
+  color: var(--accent-strong);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+}
+
+.ui-disclosure-button:hover { background: var(--surface-hover); border-color: var(--accent); }
+
+.ui-icon-control {
+  display: inline-grid;
+  width: var(--icon-control-size);
+  height: var(--icon-control-size);
+  min-height: var(--icon-control-size);
+  padding: 0;
+  place-items: center;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.ui-icon-control svg { width: 1rem; height: 1rem; }
+.ui-icon-control:focus-visible { outline-offset: -2px; }
+.ui-icon-control--active,
+button.ui-icon-control--active:hover:not(:disabled) {
+  color: var(--accent-strong);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ui-icon-control--unavailable {
+  color: var(--muted);
+  border-color: transparent;
+  background: transparent;
+}
+
+.ui-list-row { padding-block: var(--space-2); border-top: 1px solid var(--border); }
+.ui-list-row--compact { padding-block: var(--space-1); }
+
 .ui-dialog {
   max-width: calc(100vw - var(--space-6));
   max-height: calc(100dvh - var(--space-6));
@@ -93,6 +146,13 @@ button.primary:hover:not(:disabled) { border-color: var(--accent-strong); backgr
 }
 
 .ui-chip { padding: var(--space-1) var(--space-2); }
+button.ui-chip {
+  min-height: 1.75rem;
+  color: var(--text);
+  white-space: nowrap;
+  border-color: transparent;
+  box-shadow: none;
+}
 .ui-badge { padding: 0 var(--space-1); }
 .ui-badge.warning { color: var(--warning); background: var(--warning-soft); }
 .ui-badge.positive { color: var(--positive); background: var(--positive-soft); }

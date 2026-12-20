@@ -67,7 +67,7 @@ function referencePanel(controller) {
     ['tag', msg('ui.tags'), msg('admin.tags_help')],
     ['merchant', msg('admin.merchants'), msg('admin.merchants_help')],
   ]) {
-    const section = el('section', { className: 'admin-reference-kind', id: `admin-${kind}s` });
+    const section = el('section', { className: 'ui-card ui-card--inset admin-reference-kind', id: `admin-${kind}s` });
     const list = el('ul', { className: 'admin-reference-list' });
     const empty = el('p', { className: 'muted admin-reference-empty' }, msg(`admin.empty_${kind}s`));
     const count = el('span', { className: 'ui-badge' });
@@ -78,7 +78,7 @@ function referencePanel(controller) {
       empty.hidden = Boolean(entries.length);
       count.hidden = !entries.length;
       bind(count, 'textContent', msg('admin.entry_count', { count: entries.length }));
-      append(list, entries.map((entry) => el('li', {}, [
+      append(list, entries.map((entry) => el('li', { className: 'ui-list-row' }, [
         el('span', {}, kind === 'tag' ? entry.name : entry.canonical_name),
         el('small', { className: 'muted' }, msg('admin.reference_usage', { count: entry.transaction_count })),
       ])));
@@ -88,6 +88,7 @@ function referencePanel(controller) {
     const create = addForm(controller, {
       id: `admin-add-${kind}`, title: msg(kind === 'tag' ? 'ui.tag' : 'ui.merchant'),
       summary: msg(`admin.add_${kind}`),
+      summaryClass: 'ui-disclosure-button',
       request: (payload) => api(`/${kind}s`, { method: 'POST', body: JSON.stringify(payload) }),
     });
     append(section, el('div', { className: 'admin-reference-heading' }, [heading, count]),

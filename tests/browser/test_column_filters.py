@@ -133,10 +133,12 @@ def test_header_shows_available_and_unavailable_filters_without_hover(page_for_s
     unavailable = _indicator(page, "note")
     expect(available).to_be_visible()
     expect(available).to_have_css("opacity", "1")
+    expect(available).to_have_css("border-radius", "6px")
     expect(available).to_have_attribute("data-filter-state", "available")
     expect(unavailable).to_be_visible()
     expect(unavailable).to_have_attribute("data-filter-state", "unavailable")
     expect(unavailable).to_have_attribute("role", "img")
+    expect(unavailable).to_have_css("background-color", "rgba(0, 0, 0, 0)")
     available.focus()
     available.press("Enter")
     expect(available).to_have_attribute("aria-expanded", "true")
@@ -147,11 +149,14 @@ def test_header_shows_available_and_unavailable_filters_without_hover(page_for_s
 
 def test_merchant_header_sorts_transactions(page_for_sort: Page) -> None:
     page = page_for_sort
-    page.locator('th[data-column="merchant"] .sort-button').click()
+    merchant = page.locator('th[data-column="merchant"]')
+    merchant.locator(".sort-button").click()
+    expect(merchant).to_have_attribute("aria-sort", "ascending")
     rows = page.locator("#transaction-body tr")
     expect(rows.nth(0)).to_contain_text("Synthetic utilities bill")
     expect(rows.nth(1)).to_contain_text("Synthetic rent payment")
-    page.locator('th[data-column="merchant"] .sort-button').click()
+    merchant.locator(".sort-button").click()
+    expect(merchant).to_have_attribute("aria-sort", "descending")
     expect(rows.nth(0)).to_contain_text("Synthetic coffee beans")
     expect(rows.nth(2)).to_contain_text("Synthetic utilities bill")
 
@@ -165,6 +170,7 @@ def test_merchant_header_quick_filter(page_for_sort: Page) -> None:
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("Synthetic coffee beans")
     expect(_indicator(page, "merchant")).to_have_attribute("data-filter-state", "active")
+    expect(_indicator(page, "merchant")).to_have_css("background-color", "rgb(231, 243, 239)")
     chip = page.locator("#active-filters .filter-chip")
     expect(chip).to_have_count(1)
     expect(chip.first).to_contain_text("Lidl")
@@ -242,3 +248,19 @@ def test_text_search_marks_columns_it_includes(page_for_sort: Page) -> None:
         expect(_indicator(page, column)).to_have_attribute("data-filter-state", "active")
     expect(_indicator(page, "note")).to_have_attribute("role", "img")
     expect(_indicator(page, "amount")).to_have_attribute("data-filter-state", "available")
+
+
+def test_filter_popover_fits_a_short_narrow_viewport(page_for_sort: Page) -> None:
+    page = page_for_sort
+    page.set_viewport_size({"width": 320, "height": 400})
+    _open_header_filter(page, "status")
+    popover = page.locator(".column-filter-popover")
+    assert popover.evaluate(
+        """node => {
+            const {left, top, right, bottom} = node.getBoundingClientRect();
+            return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight;
+        }"""
+    )
+    popover.locator("select").nth(1).select_option("unmatched")
+    popover.locator("button.primary").click()
+    expect(_indicator(page, "status")).to_have_attribute("data-filter-state", "active")

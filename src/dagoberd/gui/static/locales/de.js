@@ -408,7 +408,6 @@ export default {
   "filters.remove": "{label} entfernen",
   "transactions.filter_chip": "{label}: {value} ×",
   "ui.sort_by": "{label} sortieren",
-  "transactions.sort_heading": "{label}{direction}",
   "ui.of_transactions": {
     "one": "{count} von {total} Buchung",
     "other": "{count} von {total} Buchungen"
@@ -500,8 +499,6 @@ export default {
   "detail.history": "{date}: {before} → {after}",
   "detail.relation": "{type} ({status})",
   "detail.split": "{amount} — {comment}",
-  "documents.amount": " · {amount}",
-  "documents.date": " · {date}",
   "status.rule": "Regel",
   "status.rules": "Regeln",
   "status.history": "Historie",

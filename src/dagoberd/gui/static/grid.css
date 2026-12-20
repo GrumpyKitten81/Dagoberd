@@ -49,13 +49,8 @@
 
 .filter-popover > summary {
   display: grid;
-  padding: 0.38rem 0.65rem;
   list-style: none;
-  cursor: pointer;
   place-items: center;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
 }
 
 .filter-popover > summary::-webkit-details-marker {
@@ -104,18 +99,6 @@
   gap: 0.3rem;
   min-height: 1.75rem;
   overflow-x: auto;
-}
-
-.filter-chip {
-  min-height: 1.7rem;
-  padding: 0.12rem 0.45rem;
-  color: var(--text);
-  font-size: var(--font-size-xs);
-  white-space: nowrap;
-  background: var(--surface-muted);
-  border-color: transparent;
-  border-radius: var(--radius-pill);
-  box-shadow: none;
 }
 
 .selection-bar {
@@ -237,6 +220,9 @@ table.compact-grid tbody tr.selected {
 }
 
 .column-heading > .sort-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
   min-height: 26px;
   padding: 0;
   color: inherit;
@@ -248,45 +234,14 @@ table.compact-grid tbody tr.selected {
 }
 
 .column-heading > .column-filter-indicator {
-  display: grid;
-  flex: 0 0 24px;
-  height: 24px;
-  min-height: 24px;
-  padding: 0;
-  place-items: center;
-  color: var(--text);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  box-shadow: none;
-}
-
-.column-filter-indicator svg {
-  width: 15px;
-  height: 15px;
-}
-
-.column-heading > .column-filter-indicator[data-filter-state="active"] {
-  color: var(--accent-strong);
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.column-heading > .column-filter-indicator[data-filter-state="unavailable"] {
-  color: var(--muted);
-  border-color: transparent;
-  background: transparent;
-}
-
-.column-heading > .column-filter-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  flex: 0 0 var(--icon-control-size);
 }
 
 .column-filter-popover {
   position: fixed;
   z-index: 60;
-  width: 230px;
+  width: min(230px, calc(100vw - var(--space-4)));
+  overflow: auto;
   padding: 0.7rem 0.8rem;
   font-size: var(--font-size-sm);
 }

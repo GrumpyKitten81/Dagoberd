@@ -146,7 +146,7 @@ export function editorForm(controller, id, fields, saveLabel = msg('ui.save')) {
   return editor;
 }
 
-export function addForm(controller, { id, title, summary = msg('admin.add', { title }), coded = false, request, saved }) {
+export function addForm(controller, { id, title, summary = msg('admin.add', { title }), summaryClass, coded = false, request, saved }) {
   const fields = [];
   if (coded) fields.push(inputField(`${id}-code`, msg('ui.code'), msg('admin.code_help'), '', true));
   fields.push(inputField(`${id}-name`, msg('ui.name'), msg('admin.name_help')));
@@ -159,5 +159,5 @@ export function addForm(controller, { id, title, summary = msg('admin.add', { ti
       saved?.(result);
     });
   };
-  return el('details', { id, className: 'admin-add' }, [el('summary', {}, summary), editor.form]);
+  return el('details', { id, className: 'admin-add' }, [el('summary', { className: summaryClass }, summary), editor.form]);
 }

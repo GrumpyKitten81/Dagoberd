@@ -131,6 +131,7 @@ def test_reference_data_shows_compact_sections_and_a_useful_empty_state(page, ad
         "href", "https://github.com/GrumpyKitten81/Dagoberd/blob/main/doc/RUNBOOK.md#administration"
     )
     expect(tags.get_by_text("Existing tag")).to_be_visible()
+    expect(tags).to_have_css("background-color", "rgb(240, 241, 237)")
     expect(tags.get_by_text("0 bookings")).to_be_visible()
     expect(merchants.get_by_text("No merchants yet.")).to_be_visible()
     expect(merchants.get_by_role("listitem")).to_have_count(0)
@@ -140,6 +141,7 @@ def test_reference_data_shows_compact_sections_and_a_useful_empty_state(page, ad
     assert tags.bounding_box()["y"] < merchants.bounding_box()["y"]
     merchant_form = merchants.locator("#admin-add-merchant")
     merchant_form.get_by_text("Add merchant", exact=True).click()
+    expect(merchant_form.locator("summary")).to_have_css("border-radius", "6px")
     expect(merchant_form.get_by_label("Name", exact=True)).to_be_visible()
 
 
