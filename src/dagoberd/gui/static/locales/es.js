@@ -1,4 +1,7 @@
 export default {
+  "picker.search": "Buscar en {field} …",
+  "picker.create": "Crear «{value}»",
+  "picker.empty": "Sin resultados",
   "workspace.action.cloud-recover": "Recuperar traslado interrumpido a la nube",
   "workspace.confirm_recovery": "¿Restaurar la configuración y el libro anteriores desde la copia de recuperación verificada?",
   "workspace.action.cloud-preview": "Vista previa de traslado a la nube",

@@ -32,6 +32,9 @@ def meta(request: Request) -> dict:
             "accounts": context.repository().list_accounts(),
             "account_groups": context.repository().list_account_groups(),
             "profiles": organization.list_profile_categories(),
+            "profile_names": {
+                profile["code"]: profile["name"] for profile in context.repository().list_profiles()
+            },
             "dimensions": organization.list_dimensions(),
             "tags": organization.list_tags(),
             "merchants": organization.list_merchants(),

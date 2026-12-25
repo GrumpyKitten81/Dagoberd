@@ -586,15 +586,6 @@ tr.selected .status-icon.more {
     border-radius: 0;
     box-shadow: var(--shadow-overlay);
   }
-
-  table.compact-grid th[data-column="tags"],
-  table.compact-grid td[data-column="tags"],
-  table.compact-grid th[data-column="merchant"],
-  table.compact-grid td[data-column="merchant"],
-  table.compact-grid th[data-column="note"],
-  table.compact-grid td[data-column="note"] {
-    display: none;
-  }
 }
 
 @media (max-width: 620px) {
@@ -614,4 +605,117 @@ tr.selected .status-icon.more {
     width: 100%;
     overflow-x: auto;
   }
+}
+
+.pick {
+  display: block;
+  min-width: 0;
+}
+
+.pick-trigger {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.pick-trigger::before {
+  content: '⌄';
+  float: right;
+  margin-left: var(--space-1);
+  color: var(--muted);
+}
+
+.bulk-field-controls > .pick:only-child {
+  grid-column: 1 / -1;
+}
+
+.pick-panel:popover-open {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(26rem, calc(100vw - 16px));
+  padding: var(--space-2);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-md);
+  font-size: var(--font-size-sm);
+  font-weight: normal;
+  white-space: normal;
+  text-align: left;
+  overflow: auto;
+}
+
+.pick-panel > :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+  flex: none;
+}
+
+.pick-panel > textarea {
+  min-height: 7rem;
+  resize: vertical;
+}
+
+.pick-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: 18rem;
+  min-height: 2rem;
+}
+
+.pick-list > div {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  cursor: pointer;
+  border-radius: var(--radius-control);
+  padding: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.pick-list small {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.pick-list > div:hover,
+.pick-list > .active {
+  background: var(--accent-soft);
+}
+
+.pick-list > .active {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.pick-list > [aria-selected=true] {
+  color: var(--accent);
+  font-weight: var(--weight-bold);
+}
+
+.pick-arrow {
+  flex: 0 0 1.8rem;
+  text-align: center;
+}
+
+.pick-chips, .pick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.pick-actions {
+  justify-content: flex-end;
+}
+
+.pick-chips:empty, .pick-actions:empty {
+  display: none;
 }

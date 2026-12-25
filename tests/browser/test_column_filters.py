@@ -9,7 +9,8 @@ from decimal import Decimal
 
 import pytest
 import uvicorn
-from playwright.sync_api import Page, expect, sync_playwright
+from language_controls import choose_language
+from playwright.sync_api import Page, Route, expect, sync_playwright
 
 from dagoberd.config import load_config
 from dagoberd.gui import create_app
@@ -35,7 +36,11 @@ def sort_workspace(tmp_path_factory):
     loaded = load_config(config, use_environment=False)
     repository = LedgerRepository(LedgerDatabase(loaded.config.database.path))
     install_builtin_profiles(repository)
+    repository.add_profile_category("household", "energy", "Energy")
+    repository.ensure_category("power", "Electricity", parent_code="energy")
+    repository.add_profile_category("household", "power", "Electricity")
     service = OrganizationService(repository)
+    service.create_tag("Sample")
     account = service.create_manual_account(
         "Synthetic cash",
         account_kind="cash",
@@ -106,8 +111,8 @@ def page_for_sort(sort_workspace):
         page = browser.new_page()
         page.add_init_script(
             """window.localStorage.setItem('dagoberd.transaction-columns-v1', JSON.stringify({
-              visible: ['date', 'account', 'booking', 'amount', 'merchant', 'dimension:recurrence', 'status', 'note'],
-              order: ['date', 'account', 'booking', 'amount', 'merchant', 'dimension:recurrence', 'status', 'note'],
+              visible: ['date', 'account', 'booking', 'amount', 'merchant', 'dimension:recurrence', 'status', 'note', 'category', 'tags'],
+              order: ['date', 'account', 'booking', 'amount', 'merchant', 'dimension:recurrence', 'status', 'note', 'category', 'tags'],
               widths: {}, density: 'compact',
             }));"""
         )
@@ -183,7 +188,8 @@ def test_merchant_header_quick_filter(page_for_sort: Page) -> None:
 def test_dimension_header_quick_filter(page_for_sort: Page) -> None:
     page = page_for_sort
     _open_header_filter(page, "dimension:recurrence")
-    page.locator(".column-filter-popover select").first.select_option("m")
+    page.locator(".column-filter-popover .pick-trigger").click()
+    page.get_by_role("option", name="Monatlich", exact=True).click()
     page.locator(".column-filter-popover button.primary").click()
     rows = page.locator("#transaction-body tr")
     expect(rows).to_have_count(1)
@@ -197,7 +203,8 @@ def test_menu_filters_update_headers_and_preserve_column_filters(page_for_sort: 
     rows = page.locator("#transaction-body tr")
     dimension = "dimension:recurrence"
     _open_header_filter(page, dimension)
-    page.locator(".column-filter-popover select").first.select_option("m")
+    page.locator(".column-filter-popover .pick-trigger").click()
+    page.get_by_role("option", name="Monatlich", exact=True).click()
     page.locator(".column-filter-popover button.primary").click()
     expect(rows).to_have_count(1)
 
@@ -264,3 +271,123 @@ def test_filter_popover_fits_a_short_narrow_viewport(page_for_sort: Page) -> Non
     popover.locator("select").nth(1).select_option("unmatched")
     popover.locator("button.primary").click()
     expect(_indicator(page, "status")).to_have_attribute("data-filter-state", "active")
+
+
+def test_category_picker_search_and_keyboard(page_for_sort: Page) -> None:
+    page = page_for_sort
+
+    def large_options(route: Route) -> None:
+        response = route.fetch()
+        payload = response.json()
+        payload["data"]["category"]["household"].extend(
+            {"code": f"extra-{i}", "name": f"Sample {i}"} for i in range(500)
+        )
+        route.fulfill(response=response, json=payload)
+
+    page.route("**/accounts/*/options", large_options)
+    page.reload()
+    cell = page.locator('td[data-column="category"]').first
+    writes = []
+    page.on("request", lambda r: writes.append(r.url) if r.method == "POST" else None)
+    cell.press("F2")
+    search = cell.get_by_role("combobox")
+    expect(search).to_be_focused()
+    search.fill("sample 499")
+    expect(cell.get_by_role("treeitem")).to_have_count(1)
+    search.fill("no-such-category")
+    search.press("Enter")
+    expect(cell.get_by_role("treeitem")).to_have_count(0)
+    search.press("Escape")
+    expect(cell).to_be_focused()
+    assert not writes
+    cell.click()
+    search.fill("ENERGY pow")
+    expect(cell.get_by_role("treeitem")).to_have_text(
+        "Household ledger \u203a Energy \u203a Electricity"
+    )
+    search.press("Enter")
+    expect(cell).to_have_text("Electricity")
+    assert len(writes) == 1
+    cell.click()
+    parent = cell.locator('[data-value="household:energy"]')
+    expect(parent).to_have_attribute("aria-expanded", "true")
+    search.press("ArrowLeft")
+    search.press("ArrowLeft")
+    expect(parent).to_have_attribute("aria-expanded", "false")
+    search.press("ArrowRight")
+    expect(parent).to_have_attribute("aria-expanded", "true")
+    search.press("Escape")
+    assert len(writes) == 1
+
+
+def test_picker_drafts_and_narrow_viewport(page_for_sort: Page) -> None:
+    page = page_for_sort
+    page.set_viewport_size({"width": 390, "height": 640})
+    writes = []
+    page.on("request", lambda r: writes.append(r.url) if r.method == "POST" else None)
+    merchant = page.locator('td[data-column="merchant"]').first
+    merchant.click()
+    merchant.get_by_role("combobox").fill("Unconfirmed")
+    panel = page.locator(".pick-panel")
+    expect(panel).to_be_in_viewport(ratio=1)
+    page.keyboard.press("Tab")
+    expect(page.locator('td[data-column="dimension:recurrence"] .pick-panel')).to_be_visible()
+    page.keyboard.press("Escape")
+    tags = page.locator('td[data-column="tags"]').first
+    tags.click()
+    tags.get_by_role("option", name="Sample").click()
+    tags.get_by_role("button", name="Sample").click()
+    tags.get_by_role("combobox").fill("Unconfirmed")
+    page.keyboard.press("Enter")
+    expect(tags.get_by_role("button", name="Unconfirmed")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(tags).to_have_text("—")
+    note = page.locator('td[data-column="note"]').first
+    note.click()
+    note.locator("textarea").fill("Line one")
+    page.keyboard.press("Shift+Enter")
+    expect(note.locator("textarea")).to_have_value("Line one\n")
+    page.keyboard.press("Escape")
+    assert not writes
+
+
+def test_split_picker_tracks_profile_without_losing_amount(page_for_sort: Page) -> None:
+    page = page_for_sort
+    page.locator("#transaction-body tr").first.locator(".status-icon.more").click()
+    splits = page.locator(".splits")
+    profile = splits.locator("select")
+    profile.select_option("household")
+    splits.get_by_role("button", name="+ Split").click()
+    splits.locator(".split-amount").fill("12")
+    splits.locator(".pick-trigger").click()
+    search = splits.get_by_role("combobox", name="Category")
+    search.fill("power")
+    search.press("Enter")
+    expect(splits.locator(".pick-trigger")).to_contain_text("Electricity")
+    profile.select_option("rental")
+    expect(splits.locator(".pick-trigger")).to_have_text("—")
+    expect(splits.locator(".split-amount")).to_have_value("12")
+
+
+def test_bulk_category_picker_preserves_draft(page_for_sort: Page) -> None:
+    page = page_for_sort
+    rows = page.locator("#transaction-body tr")
+    for index in range(2):
+        rows.nth(index).locator(".selection-column input").check()
+    page.get_by_role("button", name="Edit selected").click()
+    field = page.locator(".bulk-field").first
+    expect(field.locator(".pick-trigger")).to_be_disabled()
+    field.get_by_role("checkbox").check()
+    field.locator(".pick-trigger").click()
+    search = field.get_by_role("combobox")
+    search.fill("power")
+    search.press("Enter")
+    choose_language(page, "de")
+    expect(field.locator(".pick-trigger")).to_contain_text("Electricity")
+    choose_language(page, "en")
+    with page.expect_request("**/bulk/preview") as preview:
+        page.get_by_role("button", name="Preview", exact=True).click()
+    assert preview.value.post_data_json["payload"]["category"] == {
+        "profile": "household",
+        "category": "power",
+    }

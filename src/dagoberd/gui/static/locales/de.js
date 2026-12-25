@@ -1,4 +1,7 @@
 export default {
+  "picker.search": "{field} durchsuchen …",
+  "picker.create": "„{value}“ neu anlegen",
+  "picker.empty": "Keine Treffer",
   "workspace.action.cloud-recover": "Unterbrochene Cloud-Umstellung wiederherstellen",
   "workspace.confirm_recovery": "Vorherige Workspace-Konfiguration und Ledger aus der geprüften Sicherung wiederherstellen?",
   "workspace.action.cloud-preview": "Cloud-Umstellung prüfen",

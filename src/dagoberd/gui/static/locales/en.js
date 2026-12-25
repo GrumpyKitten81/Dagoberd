@@ -1,4 +1,7 @@
 export default {
+  "picker.search": "Search {field} …",
+  "picker.create": "Create “{value}”",
+  "picker.empty": "No results",
   "workspace.action.cloud-recover": "Recover interrupted cloud relocation",
   "workspace.confirm_recovery": "Restore the previous workspace configuration and ledger from the verified recovery backup?",
   "workspace.action.cloud-preview": "Preview cloud relocation",

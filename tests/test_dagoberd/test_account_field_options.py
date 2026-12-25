@@ -27,6 +27,7 @@ def test_account_field_options_limit_values_per_dimension(tmp_path):
     view = service.account_field_options_view(account["id"])
 
     assert view["tag"] == ["Keep"]
+    assert view["tag_restricted"] is True
     assert view["dimension_value"]["household"] == [{"code": "one", "name": "One"}]
     assert view["dimension_value"]["test-dimension"] == [{"code": "three", "name": "Three"}]
     assert any(

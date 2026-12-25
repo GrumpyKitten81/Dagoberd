@@ -1,4 +1,5 @@
-import { date, diagnostic, builtinLabel, statusLabel, msg, joinMessages } from './i18n.js';
+import { categories, choices, picker } from './transaction-picker.js';
+import { date, diagnostic, statusLabel, msg, joinMessages } from './i18n.js';
 import { append, clear, el, formatAmount, notify } from './dom.js';
 import { api } from './store.js';
 
@@ -157,21 +158,18 @@ function selectionSummary(context) {
 }
 
 function categoryField(context, draft, collectors) {
-  const profile = choice(Object.keys(context.options.category).map((code) => [code, code]), draft.category?.profile || '', msg("ui.select_profile"));
-  const category = el('select');
-  const fill = () => {
-    append(clear(category), el('option', { value: '' }, msg("ui.select_category")));
-    for (const item of context.options.category[profile.value] || []) {
-      append(category, el('option', { value: item.code }, builtinLabel(item.code, item.name)));
-    }
-    if (draft.category?.profile === profile.value) category.value = draft.category.category;
-  };
-  profile.addEventListener('change', fill);
-  fill();
-  const field = editableField(msg("ui.category"), currentText(context.current.category), [profile, category], Boolean(draft.category));
+  const category = picker({
+    title: msg('ui.category'), rows: categories(context.options.category),
+    current: draft.category ? draft.category.profile + ':' + draft.category.category : '',
+    placeholder: msg('ui.select_category'),
+  });
+  const field = editableField(msg('ui.category'), currentText(context.current.category), [category], Boolean(draft.category));
   disableUnavailable(field, context.disabled.category);
-  collectors.push(() => field.enabled.checked && profile.value && category.value
-    ? { category: { profile: profile.value, category: category.value } } : null);
+  collectors.push(() => {
+    if (!field.enabled.checked || !category.value) return null;
+    const [profile, code] = category.value.split(':');
+    return { category: { profile, category: code } };
+  });
   return field.node;
 }
 
@@ -186,13 +184,14 @@ function tagsField(context, draft, collectors) {
   const field = editableField(msg("ui.tags"), current, [labelled(msg("ui.add"), add), labelled(msg("ui.remove"), remove)], Boolean(draft.tags));
   disableUnavailable(field, context.disabled.tags);
   collectors.push(() => field.enabled.checked
-    ? { tags: { add: selected(add), remove: selected(remove) } } : null);
+    ? { tags: { add: add.value, remove: remove.value } } : null);
   return field.node;
 }
 
 function merchantField(context, draft, collectors) {
   const mode = choice([['set', msg("ui.set")], ['clear', msg("ui.remove")]], draft.merchant?.mode || 'set');
-  const value = choice(context.options.merchants.map((name) => [name, name]), draft.merchant?.value || '', msg("ui.select_merchant"));
+  const value = picker({ title: msg('ui.merchant'), rows: choices(context.options.merchants),
+    current: draft.merchant?.value || '', placeholder: msg('ui.select_merchant') });
   const field = editableField(msg("ui.merchant"), currentText(context.current.merchant), [mode, value], Boolean(draft.merchant));
   const sync = () => { value.disabled = !field.enabled.checked || mode.value === 'clear'; };
   mode.addEventListener('change', sync);
@@ -206,7 +205,9 @@ function merchantField(context, draft, collectors) {
 function dimensionField(code, values, context, draft, collectors) {
   const saved = draft.dimensions?.[code];
   const mode = choice([['set', msg("ui.set")], ['clear', msg("ui.remove")]], saved?.mode || 'set');
-  const value = choice(values.map((item) => [item.code, item.name]), saved?.value || '', msg("ui.select_value"));
+  const value = picker({ title: fieldLabel('dimension:' + code),
+    rows: choices(values.map(item => [item.code, item.name])),
+    current: saved?.value || '', placeholder: msg('ui.select_value') });
   const field = editableField(code, currentText(context.current.dimensions[code]), [mode, value], Boolean(saved));
   const sync = () => { value.disabled = !field.enabled.checked || mode.value === 'clear'; };
   mode.addEventListener('change', sync);
@@ -243,7 +244,7 @@ function statusField(context, draft, collectors) {
 function editableField(title, current, controls, checked) {
   const body = el('div', { className: 'bulk-field-controls' }, controls);
   const enabled = el('input', { type: 'checkbox', checked, ariaLabel: msg("bulk.edit_field", { title: title }) });
-  const sync = () => body.querySelectorAll('input,select,textarea').forEach((control) => { control.disabled = !enabled.checked; });
+  const sync = () => body.querySelectorAll('input,select,textarea,.pick').forEach((control) => { control.disabled = !enabled.checked; });
   enabled.addEventListener('change', sync);
   const node = el('section', { className: 'bulk-field' }, [
     el('header', {}, [el('label', {}, [enabled, el('strong', {}, title)]), el('small', {}, current)]),
@@ -257,7 +258,7 @@ function disableUnavailable(field, reason) {
   if (!reason) return;
   field.enabled.checked = false;
   field.enabled.disabled = true;
-  field.node.querySelectorAll('.bulk-field-controls input, .bulk-field-controls select, .bulk-field-controls textarea')
+  field.node.querySelectorAll('.bulk-field-controls input, .bulk-field-controls select, .bulk-field-controls textarea, .bulk-field-controls .pick')
     .forEach((control) => { control.disabled = true; });
   append(field.node, el('p', { className: 'field-hint' }, diagnostic(reason)));
 }
@@ -276,12 +277,7 @@ function currentText(field, isStatus = false) {
 }
 
 function multiSelect(values, current) {
-  return el('select', { multiple: true, size: Math.min(4, Math.max(2, values.length)) }, values.map((value) =>
-    el('option', { value, selected: current.includes(value) }, value)));
-}
-
-function selected(control) {
-  return [...control.selectedOptions].map((option) => option.value);
+  return picker({ title: msg('ui.tags'), rows: choices(values), current, multiple: true });
 }
 
 function choice(values, current, placeholder = '') {

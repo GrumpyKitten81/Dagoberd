@@ -1313,6 +1313,7 @@ class OrganizationService:
         return {
             "category": {profile: entries for profile, entries in categories.items() if entries},
             "tag": list(options["tag"]) or tags,
+            "tag_restricted": bool(options["tag"]),
             "dimension_value": {
                 code: values for code, values in dimension_values.items() if values
             },

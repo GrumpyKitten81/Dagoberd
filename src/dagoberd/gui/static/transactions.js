@@ -1,4 +1,5 @@
-import { builtinLabel, statusLabel, msg, joinMessages, bind, number, date } from './i18n.js';
+import { categories, choices, picker } from './transaction-picker.js';
+import { builtinLabel, statusLabel, msg, bind, number, date } from './i18n.js';
 import { append, clear, dialog, el, formatAmount, notify, positionPopover, svg } from './dom.js';
 import { explainDialog } from './classification.js';
 import { assignDocumentDialog } from './documents.js';
@@ -120,10 +121,8 @@ function toolbar() {
 }
 
 function advancedFilters() {
-  const category = simpleSelect('f-category', categoryEntries(), view.filters.category_code || '');
-  const tag = simpleSelect(
-    'f-tag', state.options.tag.map((value) => [value, value]), view.filters.tag || ''
-  );
+  const category = filterPicker('category_code', categories(state.options.category, false), 'f-category');
+  const tag = filterPicker('tag', choices(state.options.tag), 'f-tag');
   const status = simpleSelect(
     'f-status', bookingStatusEntries(), view.filters.booking_status
   );
@@ -135,7 +134,7 @@ function advancedFilters() {
     el('div', { className: 'ui-card ui-popover filter-popover-content' }, [
       labelled(msg("ui.minimum_amount"), el('input', { id: 'f-amount-min', type: 'number', step: '0.01', value: view.filters.amount_min || '' })),
       labelled(msg("ui.maximum_amount"), el('input', { id: 'f-amount-max', type: 'number', step: '0.01', value: view.filters.amount_max || '' })),
-      labelled(msg("ui.merchant"), el('input', { id: 'f-merchant', value: view.filters.merchant || '' })),
+      labelled(msg("ui.merchant"), el('input', { id: 'f-merchant', list: 'merchant-options', value: view.filters.merchant || '' })),
       labelled(msg("ui.category"), category),
       labelled(msg("ui.tag"), tag),
       labelled(msg("ui.status"), status),
@@ -293,15 +292,15 @@ function sortKey(column) {
 
 function columnFilterSpec(column) {
   const text = (key, type = 'text') => [key, el('input', {
-    type, value: view.filters[key] || '', step: type === 'number' ? '0.01' : null,
+    type, list: key === 'merchant' ? 'merchant-options' : null, value: view.filters[key] || '', step: type === 'number' ? '0.01' : null,
   })];
   const select = (key, pairs) => [key, simpleSelect('', pairs, view.filters[key] || '')];
   if (column === 'date') return { column, fields: [text('booking_from', 'date'), text('booking_to', 'date')] };
   if (column === 'amount') return { column, fields: [text('amount_min', 'number'), text('amount_max', 'number')] };
   if (column === 'booking') return { column, fields: [text('text')] };
   if (column === 'merchant') return { column, fields: [text('merchant')] };
-  if (column === 'category') return { column, fields: [select('category_code', categoryEntries())] };
-  if (column === 'tags') return { column, fields: [select('tag', state.options.tag.map((value) => [value, value]))] };
+  if (column === 'category') return { column, fields: [['category_code', filterPicker('category_code', categories(state.options.category, false))]] };
+  if (column === 'tags') return { column, fields: [['tag', filterPicker('tag', choices(state.options.tag))]] };
   if (column === 'booking_status') return { column, fields: [select('booking_status', bookingStatusEntries())] };
   if (column === 'status') return {
     column,
@@ -316,7 +315,7 @@ function columnFilterSpec(column) {
     return {
       column,
       fields: [
-        select(column, (state.options.dimension_value[code] || []).map((entry) => [entry.code, entry.name])),
+        [column, filterPicker(column, choices(dimensionEntries(code)))],
         ...(code === 'recurrence' ? [select('recurring', recurringEntries())] : []),
       ],
     };
@@ -330,6 +329,11 @@ function bookingStatusEntries() {
 
 function documentStatusEntries() {
   return [['matched', statusLabel('matched')], ['unmatched', statusLabel('open')]];
+}
+
+function dimensionEntries(code, options = state.options) {
+  return (options.dimension_value[code] || []).map((entry) =>
+    [entry.code, entry.name]);
 }
 
 function recurringEntries() {
@@ -392,7 +396,7 @@ function openColumnFilter(spec, trigger) {
   trigger.ariaExpanded = 'true';
   document.addEventListener('pointerdown', activeFilterOutside, true);
   document.addEventListener('keydown', activeFilterEscape);
-  node.querySelector('input,select')?.focus();
+  node.querySelector('input,select,.pick-trigger')?.focus();
 }
 
 function headerFilterLabel(column, key) {
@@ -544,6 +548,7 @@ function dataCell(item, column) {
     if (editable && !event.target.closest('input,select,button')) startEditing(cell, item, column);
   });
   cell.addEventListener('keydown', (event) => {
+    if (event.target.closest('.pick')) return;
     if ((event.key === 'F2' || event.key === 'Enter') && editable && !cell.querySelector('input,select')) {
       event.preventDefault();
       startEditing(cell, item, column);
@@ -598,29 +603,58 @@ function isEditable(column, item) {
   return column.startsWith('dimension:');
 }
 
-function startEditing(cell, item, column) {
-  if (cell.querySelector('input,select')) return;
-  if (column === 'category') editCategory(cell, item);
-  else if (column === 'tags') editTags(cell, item);
+function accountOptions(accountId) {
+  return api('/accounts/' + encodeURIComponent(accountId) + '/options');
+}
+
+async function startEditing(cell, item, column) {
+  if (cell.querySelector('input,select,.pick')) return;
+  let options = state.options;
+  if (state.accountIds.length !== 1 && (column === 'category' || column === 'tags' || column.startsWith('dimension:'))) {
+    cell.focus();
+    try {
+      options = await accountOptions(item.account_id);
+    } catch (error) {
+      notify(error.message, 'error');
+      return;
+    }
+    if (!cell.isConnected || document.activeElement !== cell) return;
+  }
+  if (column === 'category') editCategory(cell, item, options);
+  else if (column === 'tags') editTags(cell, item, options);
   else if (column === 'merchant') editText(cell, item, column, item.merchant || '');
   else if (column === 'note') editText(cell, item, column, item.note || '');
   else if (column === 'booking_status') editStatus(cell, item);
-  else if (column.startsWith('dimension:')) editDimension(cell, item, column.split(':')[1]);
+  else if (column.startsWith('dimension:')) editDimension(cell, item, column.split(':')[1], options);
 }
 
-function editCategory(cell, item) {
-  const control = el('select', { className: 'cell-editor' });
-  append(control, el('option', { value: '' }, '—'));
-  for (const [profile, categories] of Object.entries(state.options.category)) {
-    const group = el('optgroup', { label: profile });
-    for (const category of categories) append(group, el('option', {
-      value: `${profile}:${category.code}`,
-      selected: item.classification_profile === profile && item.category_code === category.code,
-    }, builtinLabel(category.code, category.name)));
-    append(control, group);
-  }
-  activateControl(cell, control, async (value) => {
-    if (!value) return false;
+function inlinePicker(cell, item, options, save) {
+  const column = cell.dataset.column;
+  const control = picker({
+    title: columnLabels(state)[column], ...options,
+    inline: async (commit, value, offset, restore) => {
+      control.disabled = true;
+      try {
+        if (commit && value !== options.current && !await save(value)) offset = 0;
+      } catch (error) {
+        notify(error.message, 'error');
+        offset = 0;
+      }
+      if (!cell.isConnected) return;
+      renderCell(cell, item, column);
+      if (restore) cell.focus();
+      if (offset) focusEditable(cell, offset);
+    },
+  });
+  append(clear(cell), control);
+  control.open();
+}
+
+function editCategory(cell, item, options) {
+  inlinePicker(cell, item, {
+    rows: categories(options.category),
+    current: item.category_code ? item.classification_profile + ':' + item.category_code : '',
+  }, async (value) => {
     const [profile_code, category_code] = value.split(':');
     const result = await saveMutation(cell, item, {
       path: `/transactions/${item.id}/category`, body: { profile_code, category_code },
@@ -628,22 +662,23 @@ function editCategory(cell, item) {
     if (result) {
       item.classification_profile = profile_code;
       item.category_code = category_code;
-      item.category = state.options.category[profile_code].find(category => category.code === category_code)?.name || category_code;
+      item.category = options.category[profile_code].find(category => category.code === category_code)?.name || category_code;
     }
     return Boolean(result);
   });
 }
 
 function editText(cell, item, column, current) {
-  const control = el('input', {
-    className: 'cell-editor', value: current, maxLength: column === 'note' ? 2000 : 250,
-    list: column === 'merchant' ? 'merchant-options' : undefined,
-  });
-  activateControl(cell, control, async (value) => {
+  const options = column === 'note' ? { note: true } : {
+    rows: choices(state.metadata.merchants.map(entry => entry.canonical_name)),
+    allowNew: true, clearable: true,
+  };
+  inlinePicker(cell, item, { ...options, current }, async (value) => {
     const normalized = value.trim();
     if (normalized === current) return true;
     if (column === 'merchant' && normalized && !state.metadata.merchants.some((entry) => entry.canonical_name === normalized)) {
       await api('/merchants', { method: 'POST', body: JSON.stringify({ name: normalized }) });
+      state.metadata.merchants = (await api('/meta')).merchants;
     }
     const result = await saveMutation(cell, item, {
       path: `/transactions/${item.id}/${column}`,
@@ -654,29 +689,33 @@ function editText(cell, item, column, current) {
   });
 }
 
-function editTags(cell, item) {
+function editTags(cell, item, options) {
   const current = [...item.tags].sort();
-  const control = el('input', { className: 'cell-editor', value: current.join(', '), placeholder: msg("ui.comma_separated_tags") });
-  activateControl(cell, control, async (value) => {
-    const requested = [...new Set(value.split(',').map((entry) => entry.trim()).filter(Boolean))].sort();
+  inlinePicker(cell, item, {
+    rows: choices(options.tag), current, multiple: true, allowNew: !options.tag_restricted,
+  }, async (requested) => {
     for (const tag of requested.filter((tag) => !state.metadata.tags.some((entry) => entry.name.toLowerCase() === tag.toLowerCase()))) {
-      await api('/tags', { method: 'POST', body: JSON.stringify({ name: tag }) });
+      const created = await api('/tags', { method: 'POST', body: JSON.stringify({ name: tag }) });
+      state.metadata.tags.push(created);
+      state.options.tag.push(created.name);
     }
     for (const tag of current.filter((tag) => !requested.includes(tag))) {
       if (!await saveMutation(cell, item, { path: `/transactions/${item.id}/tags`, body: { tag, remove: true } })) return false;
+      item.tags = item.tags.filter(value => value !== tag);
     }
     for (const tag of requested.filter((tag) => !current.includes(tag))) {
       if (!await saveMutation(cell, item, { path: `/transactions/${item.id}/tags`, body: { tag, remove: false } })) return false;
+      item.tags.push(tag);
     }
     item.tags = requested;
     return true;
   });
 }
 
-function editDimension(cell, item, code) {
-  const control = simpleSelect('', (state.options.dimension_value[code] || []).map((entry) => [entry.code, entry.name]), item.dimensions[code] || '');
-  control.className = 'cell-editor';
-  activateControl(cell, control, async (value) => {
+function editDimension(cell, item, code, options) {
+  inlinePicker(cell, item, {
+    rows: choices(dimensionEntries(code, options)), current: item.dimensions[code] || '', clearable: true,
+  }, async (value) => {
     const result = await saveMutation(cell, item, {
       path: `/transactions/${item.id}/dimensions`, body: { dimension_code: code, value_code: value || null },
     });
@@ -818,10 +857,11 @@ async function showDetail(transactionId, { keepSelection = false } = {}) {
   if (!keepSelection) selectRow(transactionId);
   try {
     const detail = await api(`/transactions/${transactionId}`);
+    const options = state.accountIds.length === 1 ? state.options : await accountOptions(detail.account_id);
     const panel = document.querySelector('#detail');
     panel.hidden = false;
     renderDetail(panel, detail, {
-      manual: isManualAccount(detail.account_id),
+      categoryOptions: options.category, manual: isManualAccount(detail.account_id),
       close: () => {
         panel.hidden = true;
         view.selectedId = null;
@@ -947,10 +987,9 @@ function resizeColumn(event, column) {
   window.addEventListener('pointerup', stop, { once: true });
 }
 
-function categoryEntries() {
-  return Object.entries(state.options.category).flatMap(([profile, categories]) =>
-    categories.map((category) => [`${category.code}`, joinMessages([profile, builtinLabel(category.code, category.name)], ' · ')])
-  );
+function filterPicker(key, rows, id) {
+  return picker({ title: headerFilterLabel(key, key), rows, current: view.filters[key] || '',
+    placeholder: msg('filter.all'), clearable: true, id });
 }
 
 function simpleSelect(id, pairs, current) {
