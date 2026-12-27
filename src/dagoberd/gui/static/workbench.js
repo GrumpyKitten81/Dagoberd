@@ -1,9 +1,10 @@
+import { configureStage, save, stageBlock, stageFields } from './classifier-stages.js';
 import { mappingEditor } from './classifier-mappings.js';
 import { append, clear, dialog, el, notify } from './dom.js';
 import { api, apiUpload, state } from './store.js';
 import { builtinLabel, joinMessages, msg } from './i18n.js';
 import { describeFilter } from './rule-filter.js';
-import { bar, button, check, field, label, pages, request, select, stages, table } from './workbench-controls.js';
+import { bar, button, check, field, label, pages, select, stages, table } from './workbench-controls.js';
 import { simulation, runs } from './simulation.js';
 
 export async function workbench(root, tab, tools, filters) {
@@ -19,7 +20,8 @@ export async function workbench(root, tab, tools, filters) {
   ctx.llm = llm;
   ctx.tools = tools;
   const account = select([['', label('selectedAccounts')], ...selected.map((a) => [a.id, a.name])], filters.account);
-  ctx.reload = (target = tab) => tools.reload(root, target, { account: account.value, profile: profile.value });
+  ctx.reload = (target = tab) =>
+    tools.reload(root, target, { account: account.value, profile: profile.value, catalogue: ctx.catalogue });
   ctx.edit = (kind, item = null) => tools.editItem(item, kind, ctx.profiles, ctx);
   const body = el('div', { role: 'tabpanel', id: 'classifier-panel' });
   const nav = el('div', { className: 'wb-tabs', ariaLabel: msg('ui.classification') });
@@ -30,9 +32,13 @@ export async function workbench(root, tab, tools, filters) {
   );
   const warning = el('p', { className: 'wb-warning', role: 'status' }, label('profileMissing'));
   ctx.profile = profile;
+  ctx.catalogue = filters.catalogue;
+  ctx.add = (kind) => button(msg('classification.add_item', { kind: msg(`ui.${kind}`) }), () => ctx.edit(kind));
+  const create = el('div', { className: 'wb-create' }, [ctx.add('rule'), ctx.add('hint')]);
   const tabs = { overview: matrix, catalogue, simulation, runs };
   ctx.show = (target, options = {}) => {
     tab = target;
+    create.hidden = tab !== 'overview';
     if (options.account !== undefined) account.value = options.account;
     if (options.targets) account.value = options.targets.length === 1 ? options.targets[0] : '';
     if (options.profile !== undefined) profile.value = options.profile;
@@ -75,7 +81,7 @@ export async function workbench(root, tab, tools, filters) {
         label(key),
       ),
     );
-  const add = (kind) => button(msg('classification.add_item', { kind: msg(`ui.${kind}`) }), () => ctx.edit(kind));
+
   append(
     panel,
     el('div', { className: 'wb-head' }, [
@@ -86,7 +92,7 @@ export async function workbench(root, tab, tools, filters) {
           : el('span', { className: 'wb-account' }, [msg('ui.account'), ' ', el('strong', {}, selected[0]?.name)]),
         el('span', { 'aria-hidden': 'true', className: 'wb-arrow' }, '→'),
         field('profileFilter', profile),
-        el('div', { className: 'wb-create' }, [add('rule'), add('hint')]),
+        create,
       ]),
       el('details', { className: 'wb-help' }, [
         el('summary', {}, label('profileHelp')),
@@ -159,12 +165,6 @@ function settings(ctx, accounts) {
   const content = el('div', {}, el('strong', {}, ctx.names(accounts.map((a) => a.id))));
   const changes = { stages: {}, settings: {} };
   const mixed = (fn) => accounts.some((a) => fn(a) !== fn(first));
-  const toggle = (key, fn, set) => {
-    const box = check(fn(first));
-    box.indeterminate = mixed(fn);
-    box.onchange = () => set(box.checked);
-    return el('label', {}, [box, label(key)]);
-  };
   append(
     content,
     el('h4', {}, label('profileSettings')),
@@ -212,23 +212,6 @@ function settings(ctx, accounts) {
     );
   };
   render();
-  const minimum = el('input', {
-    type: 'number',
-    min: 2,
-    max: 1000,
-    value: mixed((a) => a.settings.minimum) ? '' : first.settings.minimum,
-  });
-  minimum.oninput = () => {
-    changes.settings.minimum = Number(minimum.value);
-  };
-  const instruction = el('textarea', {
-    value: mixed((a) => a.settings.instruction) ? '' : first.settings.instruction,
-    maxLength: 2000,
-    rows: 3,
-  });
-  instruction.oninput = () => {
-    changes.settings.instruction = instruction.value;
-  };
   append(
     content,
     list,
@@ -237,36 +220,9 @@ function settings(ctx, accounts) {
       changes.profiles = [];
       render();
     }),
-    el('h4', {}, label('stageSettings')),
-    bar(
-      ...stages.map((s) =>
-        toggle(
-          s,
-          (a) => a.stages[s],
-          (v) => {
-            if (s === 'import') changes.settings.import_enabled = v;
-            else changes.stages[s] = v;
-          },
-        ),
-      ),
-    ),
-    el('h4', {}, label('history')),
-    el('p', {}, msg('rule.history')),
-    bar(
-      ...['exact', 'template', 'merchant', 'counterparty'].map((k) =>
-        toggle(
-          k,
-          (a) => a.settings[k],
-          (v) => {
-            changes.settings[k] = v;
-          },
-        ),
-      ),
-    ),
-    field('minimum', minimum),
-    el('h4', {}, label('llm')),
-    field('instruction', instruction),
   );
+  append(content, el('h4', {}, label('stageSettings')));
+  stageFields(content, accounts, changes);
   const node = dialog(label('settings'), content, [
     button(msg('ui.save'), async () => {
       await save(accounts, changes);
@@ -274,10 +230,6 @@ function settings(ctx, accounts) {
       await ctx.reload();
     }),
   ]);
-}
-
-function save(accounts, changes) {
-  return request('settings', { ...changes, versions: Object.fromEntries(accounts.map((a) => [a.id, a.token])) }, 'PUT');
 }
 
 function impact(ctx, item, ids) {
@@ -316,19 +268,21 @@ function catalogue(root, ctx, options) {
   const search = el('input', { type: 'search', placeholder: msg('ui.search') });
   const body = el('div');
   const chosen = new Set();
-  const ids = () => ctx.ids;
-  const test = (types, items = [], targets = ids(), profile = ctx.profile.value) =>
+  const expanded = ctx.catalogue?.expanded || new Map();
+  if (ctx.catalogue && !options.stage) {
+    [stage.value, active.value, scope.value, order.value, search.value] = ctx.catalogue.values;
+  }
+  const test = (types, items = [], targets = ctx.ids, profile = ctx.profile.value) =>
     ctx.show('simulation', { types, items, targets, profile });
   const refresh = () => {
+    ctx.catalogue = { expanded, values: [stage.value, active.value, scope.value, order.value, search.value] };
     chosen.clear();
-    const accounts = ctx.selected.filter((a) => ids().includes(a.id));
+    const accounts = ctx.selected;
     const types = stage.value ? [stage.value] : stages;
     const visible = ctx.items
       .filter((i) => {
         const kind = i.scope.group ? 'group' : i.account_id || i.scope.accounts ? 'list' : 'global';
-        const reasons = ids()
-          .map((id) => i.effective[id])
-          .filter(Boolean);
+        const reasons = ctx.ids.map((id) => i.effective[id]).filter(Boolean);
         return (
           types.includes(i.kind) &&
           (!ctx.profile.value || i.profile_code === ctx.profile.value) &&
@@ -351,129 +305,178 @@ function catalogue(root, ctx, options) {
       );
     clear(body);
     const selected = button(label('testSelected'), () => test(types, [...chosen]), { disabled: true });
-    const hasRules = types.some((s) => ['rule', 'hint'].includes(s));
+    const blocks = [];
+    const toggleAll = button(label('toggleAll'), () => {
+      const open = blocks.some((block) => !block.expanded());
+      for (const block of blocks) block.expand(open);
+    });
+    function updateToggle() {
+      toggleAll.replaceChildren();
+      append(toggleAll, label(blocks.some((block) => !block.expanded()) ? 'toggleAll' : 'collapseAll'));
+    }
+    const showRules = types.some((type) => type === 'rule' || type === 'hint');
+    filters.hidden = !showRules;
     append(
       body,
       el('div', { className: 'wb-batch' }, [
-        hasRules && el('strong', {}, [label('entries'), ' (', String(visible.length), ')']),
-        hasRules && selected,
-        button(label(stage.value ? 'testStage' : 'testStages'), () => test(types), { className: 'primary' }),
+        types.length > 1 && toggleAll,
+        showRules && selected,
+        types.length > 1 && button(label('simulateAll'), () => test(types), { className: 'primary' }),
       ]),
     );
-    if (hasRules) {
-      append(
-        body,
-        pages(visible, (items) =>
-          table(
-            ['', 'ui.rank', 'ui.name', 'ui.profile', 'ui.category', 'ui.scope', 'impact', 'actions'],
-            items.map((i) => {
-              const box = check(chosen.has(i.id));
-              box.ariaLabel = i.name || i.text;
-              box.disabled = !i.pattern || !i.category_code;
-              box.onchange = () => {
-                if (box.checked) chosen.add(i.id);
-                else chosen.delete(i.id);
-                selected.disabled = !chosen.size;
-              };
-              const affected = ctx.names(Object.keys(i.effective));
-              const scopeName = i.scope.group
-                ? ctx.groups.find((g) => g.id === i.scope.group)?.name || '—'
-                : i.account_id || i.scope.accounts
-                  ? Object.keys(i.effective).length > 1
-                    ? msg('scope.account_count', { count: Object.keys(i.effective).length })
-                    : affected
-                  : msg('scope.all_accounts');
-              const more = () => {
-                const node = dialog(
-                  [label('more'), ' · ', i.name || i.text],
-                  el('div', {}, [
-                    el('p', {}, describeFilter(i.pattern)),
-                    field('ui.scope', affected),
-                    bar(
-                      button(label('copy'), () => {
-                        node.close();
-                        ctx.edit(i.kind, { ...i, id: null, active: false });
-                      }),
-                      button(
-                        msg('ui.delete'),
-                        async () => {
-                          if (!confirm(String(msg('ui.delete_entry')) + ' ' + affected)) return;
-                          await api('/' + i.kind + 's/' + i.id + '?expected_version=' + i.version, {
-                            method: 'DELETE',
-                          });
-                          node.close();
-                          await ctx.reload();
-                        },
-                        { className: 'wb-delete' },
-                      ),
-                    ),
-                  ]),
-                );
-              };
-              const actions = el('div', { className: 'wb-actions' }, [
-                button(msg('ui.edit'), () => ctx.edit(i.kind, i)),
-                button(label('simulate'), () =>
-                  i.pattern && i.category_code
-                    ? test([i.kind], [i.id], ids(), i.profile_code)
-                    : ctx.show('catalogue', { stage: 'llm', account: ctx.ids.length === 1 ? ctx.ids[0] : '' }),
-                ),
-                button('…', more, { ariaLabel: label('more'), title: label('more') }),
-              ]);
-              const pattern = describeFilter(i.pattern);
-              const caption = (key) => el('span', { className: 'wb-mobile-label', 'aria-hidden': 'true' }, label(key));
-              return [
-                box,
-                [caption('ui.rank'), String(i.priority)],
-                [el('strong', {}, i.name || i.text), el('small', { className: 'wb-pattern', title: pattern }, pattern)],
-                [caption('ui.profile'), profileName(i.profile_code), el('small', {}, label(i.kind))],
-                [caption('ui.category'), i.category_code || label('llm')],
-                [caption('ui.scope'), scopeName],
-                [caption('impact'), impact(ctx, i, ids())],
-                actions,
-              ];
-            }),
-          ),
-        ),
+    for (const kind of types) {
+      const entries = visible.filter((i) => i.kind === kind);
+      const isList = kind === 'rule' || kind === 'hint';
+      const open = stage.value || (isList && search.value) || (expanded.get(kind) ?? entries.length > 0);
+      const block = stageBlock(
+        ctx,
+        kind,
+        isList ? entries.length : null,
+        !!open,
+        () => test([kind]),
+        (value) => {
+          expanded.set(kind, value);
+          updateToggle();
+        },
       );
-    }
-    for (const a of accounts) {
-      for (const s of ['import', 'history', 'llm'].filter((k) => types.includes(k))) {
-        const section = el('section', { className: 'wb-section' }, [
-          bar(
-            el('strong', {}, [a.name, ' · ', label(s), ' · ', label(a.stages[s] ? 'on' : 'off')]),
-            button(msg('ui.edit'), () => settings(ctx, [a])),
-            button(label('simulate'), () => test([s], [], [a.id])),
-          ),
-        ]);
-        const profiles = a.profiles.filter((p) => !ctx.profile.value || p === ctx.profile.value);
-        append(body, section);
-        if (!profiles.length) {
-          append(section, label('profile'));
+      blocks.push(block);
+      append(body, block.section);
+      const section = block.content;
+      if (isList) {
+        append(
+          section,
+          el('div', { className: 'wb-list-head' }, [el('strong', {}, label(kind + 'List')), ctx.add(kind)]),
+        );
+        if (!entries.length) {
+          append(section, el('p', { className: 'muted' }, label('noEntries')));
           continue;
         }
-        if (s === 'history')
-          for (const p of profiles)
-            append(
-              section,
-              button([label('patterns'), ' · ', p], () => patterns(ctx, a, p, test)),
-            );
-        if (s === 'import') mappings(section, ctx, a);
-        if (s === 'llm' && a.stages.llm) append(section, ctx.tools.llmPanel(a, ctx.llm, profiles));
+        append(
+          section,
+          pages(entries, (items) =>
+            table(
+              ['', 'ui.rank', 'ui.name', 'ui.profile', 'ui.category', 'ui.scope', 'impact', 'actions'],
+              items.map((i) => {
+                const box = check(chosen.has(i.id));
+                box.ariaLabel = i.name || i.text;
+                box.disabled = !i.pattern || !i.category_code;
+                box.onchange = () => {
+                  if (box.checked) chosen.add(i.id);
+                  else chosen.delete(i.id);
+                  selected.disabled = !chosen.size;
+                };
+                const affected = ctx.names(Object.keys(i.effective));
+                const scopeName = i.scope.group
+                  ? ctx.groups.find((g) => g.id === i.scope.group)?.name || '—'
+                  : i.account_id || i.scope.accounts
+                    ? Object.keys(i.effective).length > 1
+                      ? msg('scope.account_count', { count: Object.keys(i.effective).length })
+                      : affected
+                    : msg('scope.all_accounts');
+                const more = () => {
+                  const node = dialog(
+                    [label('more'), ' · ', i.name || i.text],
+                    el('div', {}, [
+                      el('p', {}, describeFilter(i.pattern)),
+                      field('ui.scope', affected),
+                      bar(
+                        button(label('copy'), () => {
+                          node.close();
+                          ctx.edit(i.kind, { ...i, id: null, active: false });
+                        }),
+                        button(
+                          msg('ui.delete'),
+                          async () => {
+                            if (!confirm(String(msg('ui.delete_entry')) + ' ' + affected)) return;
+                            await api('/' + i.kind + 's/' + i.id + '?expected_version=' + i.version, {
+                              method: 'DELETE',
+                            });
+                            node.close();
+                            await ctx.reload();
+                          },
+                          { className: 'wb-delete' },
+                        ),
+                      ),
+                    ]),
+                  );
+                };
+                const actions = el('div', { className: 'wb-actions' }, [
+                  button(msg('ui.edit'), () => ctx.edit(i.kind, i)),
+                  button(label('simulate'), () =>
+                    i.pattern && i.category_code
+                      ? test([i.kind], [i.id], ctx.ids, i.profile_code)
+                      : ctx.show('catalogue', { stage: 'llm', account: ctx.ids.length === 1 ? ctx.ids[0] : '' }),
+                  ),
+                  button('…', more, { ariaLabel: label('more'), title: label('more') }),
+                ]);
+                const pattern = describeFilter(i.pattern);
+                const caption = (key) =>
+                  el('span', { className: 'wb-mobile-label', 'aria-hidden': 'true' }, label(key));
+                return [
+                  box,
+                  [caption('ui.rank'), String(i.priority)],
+                  [
+                    el('strong', {}, i.name || i.text),
+                    el('small', { className: 'wb-pattern', title: pattern }, pattern),
+                  ],
+                  [caption('ui.profile'), profileName(i.profile_code)],
+                  [caption('ui.category'), i.category_code || label('llm')],
+                  [caption('ui.scope'), scopeName],
+                  [caption('impact'), impact(ctx, i, ctx.ids)],
+                  actions,
+                ];
+              }),
+            ),
+          ),
+        );
+        continue;
+      }
+      for (const a of accounts) {
+        const profiles = a.profiles.filter((p) => !ctx.profile.value || p === ctx.profile.value);
+        const accountContent = el('div', { className: 'wb-stage-account' });
+        if (accounts.length > 1) {
+          append(
+            section,
+            el('details', {}, [
+              el('summary', {}, [a.name, ' · ', label(a.stages[kind] ? 'on' : 'off')]),
+              accountContent,
+            ]),
+          );
+          append(
+            accountContent,
+            bar(
+              button(label('configureStage'), () => configureStage({ ...ctx, selected: [a], ids: [a.id] }, kind)),
+              button(label('simulate'), () => test([kind], [], [a.id])),
+            ),
+          );
+        } else append(section, accountContent);
+        if (!profiles.length) {
+          append(accountContent, label('profile'));
+          continue;
+        }
+        if (kind === 'history')
+          append(
+            accountContent,
+            bar(
+              el('strong', {}, label('patterns')),
+              ...profiles.map((p) => button(profileName(p), () => patterns(ctx, a, p, test))),
+            ),
+          );
+        if (kind === 'import') mappings(accountContent, ctx, a);
+        if (kind === 'llm')
+          append(accountContent, a.stages.llm ? ctx.tools.llmPanel(a, ctx.llm, profiles) : label('disabled'));
       }
     }
+    updateToggle();
   };
+  const filters = el('div', { className: 'wb-filters', role: 'group', ariaLabel: label('ruleFilters') }, [
+    field('ui.status', active),
+    field('ui.scope', scope),
+    field('sort', order),
+    field('search', search),
+  ]);
   for (const input of [stage, active, scope, order, search]) input.oninput = refresh;
-  append(
-    root,
-    el('div', { className: 'wb-filters' }, [
-      field('stage', stage),
-      field('ui.status', active),
-      field('ui.scope', scope),
-      field('sort', order),
-      field('search', search),
-    ]),
-    body,
-  );
+  append(root, el('div', { className: 'wb-filter-row' }, [field('stage', stage), filters]), body);
   refresh();
 }
 
@@ -543,16 +546,15 @@ async function patterns(ctx, a, profile, test) {
 
 function mappings(section, ctx, a) {
   if (!Object.keys(ctx.imports).length) append(section, label('unavailable'));
+  else append(section, el('strong', {}, label('mapping')));
   for (const [key, defaults] of Object.entries(ctx.imports)) {
     const config = a.settings.imports[key] || defaults;
     append(
       section,
       bar(
-        key,
-        config.category_column || '—',
-        ' → ',
-        config.category_profile || '—',
-        ...Object.entries(config.profile_columns || {}).map(([c, p]) => c + ' → ' + p),
+        el('strong', {}, key),
+        config.category_column && el('span', {}, [config.category_column, ' → ', profileName(config.category_profile)]),
+        ...Object.entries(config.profile_columns || {}).map(([c, p]) => el('span', {}, [c, ' → ', profileName(p)])),
         button(msg('ui.edit'), () => {
           const content = el('div', {}, [el('p', {}, label('mappingHelp'))]);
           const read = mappingEditor(content, config, ctx.profiles);
@@ -569,29 +571,32 @@ function mappings(section, ctx, a) {
             button(msg('ui.restore_defaults'), () => update(true)),
           ]);
         }),
-        el('input', {
-          type: 'file',
-          onchange: async (e) => {
-            if (!e.target.files.length) return;
-            try {
-              const result = await apiUpload(
-                '/classification/import-test?' + new URLSearchParams({ account: a.id, profile: key }),
-                e.target.files[0],
-              );
-              dialog(
-                [a.name, ' · ', key, ' · ', label('errors'), ' ', String(result.errors)],
-                pages(result.rows, (items) =>
-                  table(
-                    ['ui.purpose', 'ui.category', ''],
-                    items.map((r) => [r.purpose, JSON.stringify(r.categories), r.warnings.join(' ')]),
+        field(
+          'fileTest',
+          el('input', {
+            type: 'file',
+            onchange: async (e) => {
+              if (!e.target.files.length) return;
+              try {
+                const result = await apiUpload(
+                  '/classification/import-test?' + new URLSearchParams({ account: a.id, profile: key }),
+                  e.target.files[0],
+                );
+                dialog(
+                  [a.name, ' · ', key, ' · ', label('errors'), ' ', String(result.errors)],
+                  pages(result.rows, (items) =>
+                    table(
+                      ['ui.purpose', 'ui.category', ''],
+                      items.map((r) => [r.purpose, JSON.stringify(r.categories), r.warnings.join(' ')]),
+                    ),
                   ),
-                ),
-              );
-            } catch (error) {
-              dialog(key, error.message);
-            }
-          },
-        }),
+                );
+              } catch (error) {
+                dialog(key, error.message);
+              }
+            },
+          }),
+        ),
       ),
     );
   }

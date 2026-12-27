@@ -214,8 +214,7 @@ function editItem(item, kind, activeProfiles, ctx) {
 
 function llmPanel(account, llm, activeProfiles) {
   const profile = profileSelect(activeProfiles);
-  return el('section', { className: 'ui-card panel' }, [
-    el('h3', {}, account.name),
+  return el('div', { className: 'wb-llm' }, [
     el(
       'p',
       {},
@@ -226,16 +225,23 @@ function llmPanel(account, llm, activeProfiles) {
         secret: llm.api_key_secret,
       }),
     ),
-    el('p', {}, msg('ui.optional_classifier_with_separate_configuration_independent_of_the')),
-    actionButton(msg('ui.test_connection'), async () => showConnection(await api('/llm/test', { method: 'POST' }))),
-    el('label', {}, [msg('ui.profile'), profile]),
-    actionButton(msg('ui.create_preview'), async () => {
-      const preview = await api('/classification/llm/preview', {
-        method: 'POST',
-        body: JSON.stringify({ profile_code: profile.value, account_id: account.id, standalone: true }),
-      });
-      showPreview(preview);
-    }),
+    el('div', { className: 'toolbar' }, [
+      actionButton(msg('ui.test_connection'), async () => showConnection(await api('/llm/test', { method: 'POST' })), {
+        disabled: !llm.enabled,
+      }),
+      el('label', {}, [msg('ui.profile'), ' ', profile]),
+      actionButton(
+        msg('ui.create_preview'),
+        async () => {
+          const preview = await api('/classification/llm/preview', {
+            method: 'POST',
+            body: JSON.stringify({ profile_code: profile.value, account_id: account.id, standalone: true }),
+          });
+          showPreview(preview);
+        },
+        { disabled: !llm.enabled },
+      ),
+    ]),
     el('p', {}, msg('wb.privacy')),
   ]);
 }
@@ -295,7 +301,9 @@ function profileSelect(activeProfiles) {
   return el(
     'select',
     {},
-    availableProfileCodes(activeProfiles).map((code) => el('option', { value: code }, code)),
+    availableProfileCodes(activeProfiles).map((code) =>
+      el('option', { value: code }, builtinLabel(code, state.metadata.profile_names?.[code] || code)),
+    ),
   );
 }
 
