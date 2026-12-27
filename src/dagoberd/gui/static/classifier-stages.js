@@ -1,76 +1,52 @@
 import { append, dialog, el } from './dom.js';
 import { msg } from './i18n.js';
-import { bar, button, check, field, label, request, stages, table } from './workbench-controls.js';
+import { bar, button, check, field, label, request, stages } from './workbench-controls.js';
 
-export function stageFields(content, accounts, changes, stage) {
-  const first = accounts[0];
-  const mixed = (fn) => accounts.some((a) => fn(a) !== fn(first));
-  const toggle = (key, fn, set) => {
-    const box = check(fn(first));
-    box.indeterminate = mixed(fn);
+function stageFields(content, first, changes, stage) {
+  const toggle = (key, checked, set) => {
+    const box = check(checked);
     box.onchange = () => set(box.checked);
     return el('label', {}, [box, label(key)]);
-  };
-  const minimum = el('input', {
-    type: 'number',
-    min: 2,
-    max: 1000,
-    value: mixed((a) => a.settings.minimum) ? '' : first.settings.minimum,
-  });
-  minimum.oninput = () => {
-    changes.settings.minimum = Number(minimum.value);
-  };
-  const instruction = el('textarea', {
-    value: mixed((a) => a.settings.instruction) ? '' : first.settings.instruction,
-    maxLength: 2000,
-    rows: 3,
-  });
-  instruction.oninput = () => {
-    changes.settings.instruction = instruction.value;
   };
   append(
     content,
     bar(
-      ...(stage ? [stage] : stages).map((s) =>
-        toggle(
-          stage ? 'stageEnabled' : s,
-          (a) => a.stages[s],
-          (v) => {
-            if (s === 'import') changes.settings.import_enabled = v;
-            else changes.stages[s] = v;
-          },
-        ),
-      ),
+      toggle('stageEnabled', first.stages[stage], (v) => {
+        if (stage === 'import') changes.settings.import_enabled = v;
+        else changes.stages[stage] = v;
+      }),
     ),
   );
-  if (!stage || stage === 'history')
+  if (stage === 'history') {
+    const minimum = el('input', {
+      type: 'number',
+      min: 2,
+      max: 1000,
+      value: first.settings.minimum,
+    });
+    minimum.oninput = () => {
+      changes.settings.minimum = Number(minimum.value);
+    };
     append(
       content,
       el('h4', {}, label('history')),
       el('p', {}, msg('rule.history')),
       bar(
         ...['exact', 'template', 'merchant', 'counterparty'].map((k) =>
-          toggle(
-            k,
-            (a) => a.settings[k],
-            (v) => {
-              changes.settings[k] = v;
-            },
-          ),
+          toggle(k, first.settings[k], (v) => {
+            changes.settings[k] = v;
+          }),
         ),
       ),
       field('minimum', minimum),
     );
-  if (!stage || stage === 'llm')
+  }
+  if (stage === 'llm')
     append(
       content,
       el('h4', {}, label('llm')),
-      toggle(
-        'useKnowledge',
-        (a) => a.stages.hint,
-        (v) => (changes.stages.hint = v),
-      ),
-      field('instruction', instruction),
+      toggle('useKnowledge', first.stages.hint, (v) => (changes.stages.hint = v)),
+      el('p', {}, label('accountWide')),
     );
 }
 
@@ -81,18 +57,7 @@ export function configureStage(ctx, stage) {
     el('strong', {}, ctx.names(ctx.ids)),
     el('p', {}, label(stage + 'Purpose')),
   ]);
-  if (accounts.length > 1)
-    append(
-      content,
-      el('details', {}, [
-        el('summary', {}, label('stageAccounts')),
-        table(
-          ['ui.account', 'ui.status'],
-          accounts.map((a) => [a.name, label(a.stages[stage] ? 'on' : 'off')]),
-        ),
-      ]),
-    );
-  stageFields(content, accounts, changes, stage);
+  stageFields(content, accounts[0], changes, stage);
   const node = dialog([label('configureStage'), ' · ', label(stage)], content, [
     button(
       msg('ui.save'),

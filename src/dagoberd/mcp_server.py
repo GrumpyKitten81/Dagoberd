@@ -363,11 +363,12 @@ TOOL_DEFINITIONS = (
     ),
     (
         "add_hint",
-        "Add AI background knowledge with optional inclusive dates. Legacy pattern/category pairs run as rules only.",
+        "Add AI knowledge for one profile, @general, or @account with account_id. Dates are inclusive. Legacy pattern/category pairs run as rules only.",
         _schema(
             {
                 "profile": {"type": "string"},
                 "text": {"type": "string"},
+                "title": {"type": "string"},
                 "valid_from": {"type": "string"},
                 "valid_to": {"type": "string"},
                 "account_id": {"type": "string"},
@@ -1595,10 +1596,16 @@ class MCPService:
                 )
             }
         if name == "add_hint":
+            target = arguments["profile"]
+            if target == "@account" and not arguments.get("account_id"):
+                raise ValueError("@account requires account_id")
+            if target == "@general" and arguments.get("account_id"):
+                raise ValueError("@general cannot be restricted to one account")
             return {
                 "hint_id": repo.add_hint(
-                    arguments["profile"],
+                    None if target in ("@general", "@account") else target,
                     arguments["text"],
+                    title=arguments.get("title", ""),
                     valid_from=arguments.get("valid_from"),
                     valid_to=arguments.get("valid_to"),
                     account_id=arguments.get("account_id"),

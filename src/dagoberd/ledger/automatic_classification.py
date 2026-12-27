@@ -63,9 +63,7 @@ def classify_new(
     count = 0
     for account, entries in by_account.items():
         profiles = PipelineConfig._account_profiles(connection, account)
-        codes = [p["code"] for p in profiles] or [
-            p["code"] for p in connection.execute("SELECT code FROM ledger_profiles ORDER BY code")
-        ]
+        codes = [p["code"] for p in profiles]
         # Write the primary profile last so the booking grid displays it first.
         for profile in reversed(codes):
             pipeline = Pipeline(connection, account, profile, excluded)

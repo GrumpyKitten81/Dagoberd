@@ -15,6 +15,7 @@ from dagoberd.config import (
 from dagoberd.ledger.classification import ClassificationService
 from dagoberd.ledger.database import LedgerDatabase
 from dagoberd.ledger.models import NormalizedTransaction
+from dagoberd.ledger.pipeline import PipelineConfig
 from dagoberd.ledger.repository import LedgerRepository
 from dagoberd.llm.base import LLMClassificationInput, LLMClassificationSuggestion
 from dagoberd.llm.openai_compatible import LLMProviderError
@@ -97,6 +98,9 @@ def repository(tmp_path) -> LedgerRepository:
                 counterparty="Vendor",
             )
         ],
+    )
+    PipelineConfig(repo).set_account_profiles(
+        repo.list_transactions()[0]["account_id"], ["household", "freelance"]
     )
     return repo
 

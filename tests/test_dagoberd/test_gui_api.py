@@ -766,7 +766,15 @@ def test_classification_configuration_api_validates_and_deletes_entries(tmp_path
         headers=headers,
         json={"profile_code": "household", "text": "LLM-only context", "account_id": account_id},
     )
-    assert hint.status_code == 200
+    assert hint.status_code == 400
+    assert (
+        client.post(
+            "/api/hints",
+            headers=headers,
+            json={"profile_code": None, "text": "Account context", "account_id": account_id},
+        ).status_code
+        == 200
+    )
     invalid = client.post(
         "/api/classification/rules/test",
         headers=headers,

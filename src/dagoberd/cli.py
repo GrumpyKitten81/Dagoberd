@@ -744,7 +744,8 @@ def build_parser() -> argparse.ArgumentParser:
     hints_config = commands.add_parser("hints", help="Manage AI context and legacy pattern rules")
     hints_commands = hints_config.add_subparsers(dest="hints_command", required=True)
     hint = hints_commands.add_parser("add")
-    hint.add_argument("profile")
+    hint.add_argument("profile", help="Profile code, @general or @account with --account")
+    hint.add_argument("--title", default="")
     hint.add_argument("text")
     hint.add_argument("--pattern")
     hint.add_argument("--category")
@@ -1978,10 +1979,15 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         )
         return 0
     if args.command == "hints" and args.hints_command == "add":
+        if args.profile == "@account" and not args.account:
+            parser.error("@account requires --account")
+        if args.profile == "@general" and args.account:
+            parser.error("@general cannot be restricted to one account")
         print(
             repo.add_hint(
-                args.profile,
+                None if args.profile in ("@general", "@account") else args.profile,
                 args.text,
+                title=args.title,
                 valid_from=args.valid_from,
                 valid_to=args.valid_to,
                 pattern=args.pattern,

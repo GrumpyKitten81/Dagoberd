@@ -9,6 +9,7 @@ import pytest
 from dagoberd.cli import build_parser, main
 from dagoberd.ledger.database import LedgerDatabase
 from dagoberd.ledger.models import NormalizedTransaction
+from dagoberd.ledger.pipeline import PipelineConfig
 from dagoberd.ledger.repository import LedgerRepository
 from dagoberd.profiles import install_builtin_profiles
 
@@ -64,6 +65,7 @@ def test_canonical_creation_and_deterministic_classification(tmp_path, monkeypat
         == 0
     )
     rows = {row["purpose"]: row for row in repo.list_transactions(limit=None)}
+    PipelineConfig(repo).set_account_profiles(rows["RULE"]["account_id"], ["rental"])
     assert main([*args, "classifications", "apply-rules", rows["RULE"]["id"], "rental"]) == 0
     assert main([*args, "classifications", "deterministic", rows["HINT"]["id"], "rental"]) == 0
     classified = {

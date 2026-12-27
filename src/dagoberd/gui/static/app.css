@@ -978,3 +978,24 @@ embed.preview {
 .wb-knowledge-text { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 65ch; }
 .wb-context-check { border-left: .22rem solid var(--accent); background: var(--surface); padding: .8rem 1rem; margin-block: 1rem; }
 .wb-context-check .toolbar { margin-top: .6rem; }
+
+.wb-profiles, .wb-knowledge-list summary { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; }
+.wb-profiles { margin-block:.85rem; }
+.wb-profiles button { border-radius:1.2rem; padding:.35rem .85rem; font-size:.9rem; }
+.wb-profiles [aria-pressed=true] { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+.wb-knowledge-list { display:grid; gap:.6rem; }
+.wb-knowledge-list details { border:1px solid var(--border); border-radius:.6rem; padding:.9rem 1rem; }
+.wb-knowledge-list details[open] { border-color:var(--accent); }
+.wb-knowledge-list summary::before { content:'›'; font-size:1.2rem; }
+.wb-knowledge-list details[open] summary::before { transform:rotate(90deg); }
+.wb-knowledge-list summary small { margin-left:auto; }
+.wb-knowledge-list small { display:block; color:var(--muted); font-weight:400; }
+.wb-knowledge-list details > button { margin-top:.7rem; }
+.wb-fact { display:flex; align-items:flex-start; flex-wrap:wrap; justify-content:space-between; gap:.5rem; border-top:1px solid var(--border); padding-top:.85rem; margin-top:.85rem; }
+.wb-fact > div { min-width:0; overflow-wrap:anywhere; }
+.wb-fact small { margin:.25rem 0 .45rem; }
+.wb-knowledge-editor label { display:grid; gap:.4rem; }
+.wb-knowledge-editor .toolbar label { display:flex; align-items:center; }
+.wb-knowledge-editor [hidden] { display:none; }
+.wb-list-head > p { flex: 1 1 28rem; }
+.wb-head .wb-context button { margin-left:auto; }

@@ -909,23 +909,6 @@ class LedgerRepository:
                    VALUES (?, ?)""",
                 (profile_id, category_id),
             )
-            position = connection.execute(
-                "SELECT position FROM ledger_account_profiles WHERE account_id=? AND profile_id=?",
-                (account_id, profile_id),
-            ).fetchone()
-            if position is None:
-                next_position = int(
-                    connection.execute(
-                        """SELECT COALESCE(MAX(position), -1) + 1
-                           FROM ledger_account_profiles WHERE account_id=?""",
-                        (account_id,),
-                    ).fetchone()[0]
-                )
-                connection.execute(
-                    """INSERT INTO ledger_account_profiles(account_id, profile_id, position)
-                       VALUES (?, ?, ?)""",
-                    (account_id, profile_id, next_position),
-                )
             existing = connection.execute(
                 """SELECT 1 FROM ledger_classifications
                    WHERE transaction_id=? AND profile_id=? AND category_id=?
@@ -3833,9 +3816,10 @@ class LedgerRepository:
 
     def add_hint(
         self,
-        profile_code: str,
+        profile_code: str | None,
         text: str,
         *,
+        title: str = "",
         valid_from: str | None = None,
         valid_to: str | None = None,
         pattern: str | None = None,
@@ -3849,17 +3833,21 @@ class LedgerRepository:
         if bool(pattern) != bool(category_code):
             raise ValueError("Deterministic hints require both pattern and category")
         if pattern:
+            if not profile_code:
+                raise ValueError("Rules require a profile")
             self._validate_pattern(pattern)
+        elif scope or (profile_code is not None and account_id is not None):
+            raise ValueError("Choose general, account or profile knowledge")
         identifier = self._id("hint")
         with self.database.connect() as connection:
             scope_json = encode_scope(connection, account_id, scope)
             profile = connection.execute(
                 "SELECT * FROM ledger_profiles WHERE code=?", (profile_code,)
             ).fetchone()
-            if profile is None:
+            if profile is None and profile_code is not None:
                 raise KeyError(f"Unknown profile {profile_code}")
             category_id = None
-            if category_code:
+            if category_code and profile_code:
                 _profile, category = self._rule_targets(
                     connection, profile_code, category_code, account_id
                 )
@@ -3873,11 +3861,12 @@ class LedgerRepository:
                 raise KeyError(f"Unknown account {account_id}")
             connection.execute(
                 """INSERT INTO ledger_hints(
-                       id, profile_id, text, pattern, category_id, priority, account_id, active, scope_json,valid_from,valid_to
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,?,?)""",
+                       id, title, profile_id, text, pattern, category_id, priority, account_id, active, scope_json,valid_from,valid_to
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,?,?,?)""",
                 (
                     identifier,
-                    profile["id"],
+                    title.strip(),
+                    profile["id"] if profile else None,
                     text.strip(),
                     pattern,
                     category_id,
@@ -3897,6 +3886,7 @@ class LedgerRepository:
                 None,
                 {
                     "profile": profile_code,
+                    "title": title.strip(),
                     "pattern": pattern,
                     "category": category_code,
                     "account_id": account_id,
@@ -3916,12 +3906,12 @@ class LedgerRepository:
     ) -> list[dict]:
         query = """SELECT h.*, p.code AS profile_code, c.code AS category_code,
                           a.display_name AS account_display_name
-                   FROM ledger_hints h JOIN ledger_profiles p ON p.id=h.profile_id
+                   FROM ledger_hints h LEFT JOIN ledger_profiles p ON p.id=h.profile_id
                    LEFT JOIN ledger_categories c ON c.id=h.category_id
                    LEFT JOIN ledger_accounts a ON a.id=h.account_id WHERE 1=1"""
         parameters: list[object] = []
         if profile_code:
-            query += " AND p.code=?"
+            query += " AND (h.profile_id IS NULL OR p.code=?)"
             parameters.append(profile_code)
         if account_id:
             query += " AND " + scope_condition("h")
@@ -3938,6 +3928,7 @@ class LedgerRepository:
         *,
         expected_version: int,
         text: str | None = None,
+        title: str | None = None,
         valid_from: object = _UNSET,
         valid_to: object = _UNSET,
         pattern: str | None = None,
@@ -3950,7 +3941,7 @@ class LedgerRepository:
         with self.database.connect() as connection:
             hint = connection.execute(
                 """SELECT h.*, p.code AS profile_code, c.code AS category_code FROM ledger_hints h
-                   JOIN ledger_profiles p ON p.id=h.profile_id LEFT JOIN ledger_categories c ON c.id=h.category_id WHERE h.id=?""",
+                   LEFT JOIN ledger_profiles p ON p.id=h.profile_id LEFT JOIN ledger_categories c ON c.id=h.category_id WHERE h.id=?""",
                 (hint_id,),
             ).fetchone()
             if hint is None:
@@ -3993,6 +3984,10 @@ class LedgerRepository:
                     next_account_id,
                     None if scope is _UNSET else cast(dict | None, scope),
                 )
+            if not next_pattern and (
+                next_account_id != hint["account_id"] or next_scope != hint["scope_json"]
+            ):
+                raise ValueError("Copy knowledge to a different scope instead")
             values = (
                 text.strip() if text is not None else hint["text"],
                 next_pattern,
@@ -4003,6 +3998,7 @@ class LedgerRepository:
                 next_scope,
                 start,
                 end,
+                title.strip() if title is not None else hint["title"],
             )
             if values == (
                 hint["text"],
@@ -4014,14 +4010,16 @@ class LedgerRepository:
                 hint["scope_json"],
                 hint["valid_from"],
                 hint["valid_to"],
+                hint["title"],
             ):
                 return {**dict(hint), "changed": False}
             connection.execute(
-                """UPDATE ledger_hints SET text=?, pattern=?, category_id=?, priority=?, active=?, account_id=?, scope_json=?,valid_from=?,valid_to=?, version=version+1 WHERE id=?""",
+                """UPDATE ledger_hints SET text=?, pattern=?, category_id=?, priority=?, active=?, account_id=?, scope_json=?,valid_from=?,valid_to=?, title=?, version=version+1 WHERE id=?""",
                 (*values, hint_id),
             )
             result = {
                 **dict(hint),
+                "title": values[9],
                 "text": values[0],
                 "pattern": values[1],
                 "category_id": values[2],

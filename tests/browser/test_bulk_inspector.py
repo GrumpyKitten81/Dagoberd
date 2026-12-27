@@ -177,14 +177,14 @@ storage_dir = "documents"
                 page.get_by_role("heading", name=heading, exact=True).wait_for()
                 assert admin_draft.input_value() == "Unsubmitted tag"
             page.get_by_role("button", name="Classification", exact=True).click()
-            page.get_by_role("heading", name="Active profiles and stages by account").wait_for()
-            for language, heading in [
-                ("de", "Aktive Profile und Stufen je Konto"),
-                ("es", "Perfiles y etapas activos por cuenta"),
-                ("en", "Active profiles and stages by account"),
+            page.get_by_role("tab", name="Automation", exact=True).wait_for()
+            for language, tab in [
+                ("de", "Automatik"),
+                ("es", "Automatización"),
+                ("en", "Automation"),
             ]:
                 choose_language(page, language)
-                page.get_by_role("heading", name=heading, exact=True).wait_for()
+                page.get_by_role("tab", name=tab, exact=True).wait_for()
             page.get_by_role("button", name="Data", exact=True).click()
             preview_file = tmp_path / "preview.csv"
             preview_file.write_text(

@@ -278,6 +278,7 @@ def test_atomic_multi_profile_selection(ledger: LedgerRepository) -> None:
     item = booking(ledger, "a", "Coffee")
     account = item["account_id"]
     ledger.add_rule("household", "Shop", "Coffee", "expense.food")
+    PipelineConfig(ledger).set_account_profiles(account, ["household", "rental"])
     ledger.add_rule("rental", "Property", "Coffee", "expense.property")
     service = Simulation(ledger, {})
     spec = Spec(accounts=[account], profiles=["household", "rental"])
@@ -423,7 +424,7 @@ def test_context_is_dated_scoped_and_never_a_rule(ledger: LedgerRepository) -> N
     other = booking(ledger, "other", "Unit B", account="B")
     service = ClassificationService(ledger)
     key = ledger.add_hint(
-        "household", "Unit B", account_id=account, valid_from="2026-01-01", valid_to="2026-01-01"
+        None, "Unit B", account_id=account, valid_from="2026-01-01", valid_to="2026-01-01"
     )
     ledger.add_hint("household", "Old", valid_to="2025-12-31")
     ledger.add_hint("household", "Later", valid_from="2026-01-02")
@@ -443,3 +444,56 @@ def test_context_is_dated_scoped_and_never_a_rule(ledger: LedgerRepository) -> N
     assert service.find_rule(tx, "household").stage == "rule"
     PipelineConfig(ledger).set_account_profiles(account, ["rental"])
     assert service.build_llm_input(tx["id"], "household") is None
+
+
+def test_three_context_scopes_and_explicit_profiles(ledger: LedgerRepository) -> None:
+    a = booking(ledger, "first", "Coffee")["account_id"]
+    b = booking(ledger, "second", "Tea", account="B")["account_id"]
+    pipeline = PipelineConfig(ledger)
+    assert [r["code"] for r in pipeline.account_profiles(a)] == ["household"]
+    pipeline.set_account_profiles(a, ["household", "rental"])
+    ledger.add_hint(None, "General")
+    key = ledger.add_hint(None, "Account", account_id=a, title="Local")
+    ledger.add_hint("rental", "Profile")
+    with pytest.raises(ValueError):
+        ledger.add_hint("rental", "Combined", account_id=a)
+    with pytest.raises(ValueError):
+        ledger.add_hint(None, "Multi", scope={"accounts": [a, b]})
+    with pytest.raises(ValueError):
+        ledger.update_hint(key, expected_version=1, account_id=None)
+    service = ClassificationService(ledger)
+    assert service.context_for("household", a, "2026-01-01") == ["General", "Account"]
+    assert service.context_for("household", b, "2026-01-01") == ["General"]
+    assert service.context_for("rental", a, "2026-01-01") == ["General", "Account", "Profile"]
+    assert service.context_for("rental", b, "2026-01-01") is None
+    pipeline.set_account_profiles(a, [])
+    ledger.add_rule("household", "No automatic effect", "Fruit", "expense.food")
+    booking(ledger, "last", "Fruit")
+    assert ledger.list_classifications() == []
+    assert service.context_for("household", a, "2026-01-01") is None
+    with ledger.database.connect() as db:
+        assert not Simulation(ledger, {}).simulate(db, Spec(accounts=[a]))["rows"]
+
+
+def test_context_migration_keeps_restrictions_and_freezes_profiles(
+    ledger: LedgerRepository,
+) -> None:
+    a = booking(ledger, "a", "Coffee")["account_id"]
+    b = booking(ledger, "b", "Tea", account="B")["account_id"]
+    key = ledger.add_hint("household", "Restricted")
+    with ledger.database.connect() as db:
+        db.execute("DELETE FROM schema_migrations WHERE version=24")
+        db.execute("DROP TRIGGER ledger_default_account_profile")
+        db.execute("ALTER TABLE ledger_hints DROP COLUMN title")
+        db.execute("UPDATE ledger_hints SET account_id=? WHERE id=?", (a, key))
+        db.execute("DELETE FROM ledger_account_profiles WHERE account_id=?", (a,))
+        codes = [r[0] for r in db.execute("SELECT code FROM ledger_profiles ORDER BY code")]
+    ledger.database.initialize()
+    ledger.ensure_profile("later", "Later")
+    pipeline = PipelineConfig(ledger)
+    assert [r["code"] for r in pipeline.account_profiles(a)] == codes
+    assert [r["code"] for r in pipeline.account_profiles(b)] == ["household"]
+    service = ClassificationService(ledger)
+    assert service.context_for("household", a, "2026-01-01") == ["Restricted"]
+    assert service.context_for("rental", a, "2026-01-01") == []
+    assert service.context_for("household", b, "2026-01-01") == []

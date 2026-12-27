@@ -425,6 +425,7 @@ def test_v14_database_upgrades_classification_configuration(tmp_path):
         connection.executescript(
             """
             DROP TABLE ledger_account_stages;
+            DROP TRIGGER ledger_default_account_profile;
             DROP TABLE ledger_account_profiles;
             DROP TABLE ledger_account_columns;
             ALTER TABLE ledger_hints DROP COLUMN account_id;

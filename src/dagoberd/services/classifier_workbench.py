@@ -39,10 +39,8 @@ def overview(db: sqlite3.Connection, imports: dict[str, ImportProfileConfig]) ->
         item = {
             **dict(row),
             "configured": configured,
-            "profiles": configured or profiles,
-            "allowed": {
-                code: sorted(allowed_categories(db, key, code)) for code in configured or profiles
-            },
+            "profiles": configured,
+            "allowed": {code: sorted(allowed_categories(db, key, code)) for code in configured},
             "settings": config.model_dump(),
             "stages": {"import": config.import_enabled, **PipelineConfig._stages(db, key)},
         }
@@ -77,7 +75,7 @@ def catalogue(db: sqlite3.Connection, matrix: dict) -> list[dict]:
     items = []
     for kind in ("rule", "hint"):
         for row in db.execute(f"""SELECT r.*,p.code AS profile_code,c.code AS category_code
-            FROM ledger_{kind}s r JOIN ledger_profiles p ON p.id=r.profile_id
+            FROM ledger_{kind}s r LEFT JOIN ledger_profiles p ON p.id=r.profile_id
             LEFT JOIN ledger_categories c ON c.id=r.category_id ORDER BY r.priority,r.created_at,r.id"""):
             scope = json.loads(row["scope_json"] or "{}")
             ids = groups.get(scope["group"], []) if "group" in scope else scope.get("accounts")
@@ -95,7 +93,7 @@ def catalogue(db: sqlite3.Connection, matrix: dict) -> list[dict]:
                 reason = "active"
                 if not account["enabled"] or not row["active"]:
                     reason = "inactive"
-                elif profile not in account["profiles"]:
+                elif not account["profiles"] or (profile and profile not in account["profiles"]):
                     reason = "profile"
                 elif not account["stages"][stage] or not account["stages"][item_kind]:
                     reason = "disabled"

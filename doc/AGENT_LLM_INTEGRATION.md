@@ -76,7 +76,7 @@ Store the key locally with `config set-secret llm.api-key`. `llm show` displays 
 
 `dagoberd-llm-preview-v2` binds profile, redacted payloads, transaction versions and a non-secret configuration snapshot. It includes endpoint/request parameters, privacy settings, prompt version and secret reference names, never secret values. Changes require a new preview; normal expiry is 30 minutes. Upgrade invalidates legacy unbound open previews and preserves history/audit. Failed/partially processed runs are not automatically resent; existing suggestions remain reviewable.
 
-Requests contain date/amount/currency, redacted purpose/counterparty/reference, profile, allowed categories, filtered context (the hints array contains the account instruction and matching profile knowledge), taxonomy and prompt/model parameters, never documents or bank secrets. A complete JSON object or complete JSON code block is required:
+Requests contain date/amount/currency, redacted purpose/counterparty/reference, profile, allowed categories, filtered context (the hints array contains the account instruction and matching general, account and profile knowledge), taxonomy and prompt/model parameters, never documents or bank secrets. A complete JSON object or complete JSON code block is required:
 
 ```json
 {"category": "expense.business", "confidence": 0.7, "rationale": "A justified suggestion"}

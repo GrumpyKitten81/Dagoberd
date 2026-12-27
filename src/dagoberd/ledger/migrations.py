@@ -1014,6 +1014,38 @@ def _migration_023_context(connection: sqlite3.Connection) -> None:
         _add_column(connection, "ledger_hints", column, "TEXT")
 
 
+def _migration_024_profiles(connection: sqlite3.Connection) -> None:
+    # Freeze the previous implicit all-profiles selection before changing empty to off.
+    connection.execute("""INSERT INTO ledger_account_profiles(account_id,profile_id,position)
+        SELECT a.id,p.id,row_number() OVER (PARTITION BY a.id ORDER BY p.code)-1
+        FROM ledger_accounts a CROSS JOIN ledger_profiles p
+        WHERE NOT EXISTS (SELECT 1 FROM ledger_account_profiles ap WHERE ap.account_id=a.id)""")
+    if any(row[1] == "title" for row in connection.execute("PRAGMA table_info(ledger_hints)")):
+        return
+    connection.execute("""CREATE TABLE ledger_hints_new (
+    valid_from TEXT,
+    valid_to TEXT,
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL DEFAULT '',
+    profile_id TEXT REFERENCES ledger_profiles(id),
+    text TEXT NOT NULL,
+    pattern TEXT,
+    category_id TEXT REFERENCES ledger_categories(id),
+    priority INTEGER NOT NULL DEFAULT 100,
+    active INTEGER NOT NULL DEFAULT 1,
+    version INTEGER NOT NULL DEFAULT 1,
+    account_id TEXT REFERENCES ledger_accounts(id),
+    scope_json TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);""")
+    columns = "id,profile_id,text,pattern,category_id,priority,active,version,account_id,scope_json,created_at,valid_from,valid_to"
+    connection.execute(
+        f"INSERT INTO ledger_hints_new ({columns}) SELECT {columns} FROM ledger_hints"
+    )
+    connection.execute("DROP TABLE ledger_hints")
+    connection.execute("ALTER TABLE ledger_hints_new RENAME TO ledger_hints")
+
+
 MIGRATIONS = (
     Migration(
         version=1,
@@ -1199,6 +1231,12 @@ MIGRATIONS = (
         name="knowledge_validity",
         signature="ledger_hints:valid_from:valid_to:v1",
         apply=_migration_023_context,
+    ),
+    Migration(
+        version=24,
+        name="explicit_profiles_and_context",
+        signature="explicit-profiles-v1;nullable-knowledge-profile-v1",
+        apply=_migration_024_profiles,
     ),
 )
 

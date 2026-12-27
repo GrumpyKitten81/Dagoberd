@@ -77,10 +77,11 @@ class RuleUpdateRequest(BaseModel):
 
 
 class HintRequest(BaseModel):
+    title: str = ""
     valid_from: str | None = None
     valid_to: str | None = None
     scope: dict | None = None
-    profile_code: str
+    profile_code: str | None
     text: str
     pattern: str | None = None
     category_code: str | None = None
@@ -90,6 +91,7 @@ class HintRequest(BaseModel):
 
 
 class HintUpdateRequest(RuleUpdateRequest):
+    title: str | None = None
     valid_from: str | None = None
     valid_to: str | None = None
     text: str | None = None
@@ -314,6 +316,7 @@ def add_hint(payload: HintRequest, request: Request) -> dict:
     identifier = repository.add_hint(
         payload.profile_code,
         payload.text,
+        title=payload.title,
         valid_from=payload.valid_from,
         valid_to=payload.valid_to,
         pattern=payload.pattern,

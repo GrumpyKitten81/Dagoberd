@@ -1,10 +1,11 @@
-import { configureStage, save, stageBlock, stageFields } from './classifier-stages.js';
+import { knowledge, copyAccount } from './knowledge.js';
+import { save, stageBlock } from './classifier-stages.js';
 import { mappingEditor } from './classifier-mappings.js';
 import { append, clear, dialog, el, notify } from './dom.js';
 import { api, apiUpload, state } from './store.js';
 import { builtinLabel, joinMessages, msg } from './i18n.js';
 import { describeFilter } from './rule-filter.js';
-import { bar, button, check, field, label, pages, request, select, stages, table } from './workbench-controls.js';
+import { bar, button, check, field, label, pages, select, stages, table } from './workbench-controls.js';
 import { simulation, runs } from './simulation.js';
 
 export async function workbench(root, tab, tools, filters) {
@@ -19,35 +20,51 @@ export async function workbench(root, tab, tools, filters) {
   ctx.selected = selected;
   ctx.llm = llm;
   ctx.tools = tools;
-  const account = select([['', label('selectedAccounts')], ...selected.map((a) => [a.id, a.name])], filters.account);
-  ctx.reload = (target = tab) =>
-    tools.reload(root, target, { account: account.value, profile: profile.value, catalogue: ctx.catalogue });
-  ctx.edit = (kind, item = null) => tools.editItem(item, kind, ctx.profiles, ctx);
-  const body = el('div', { role: 'tabpanel', id: 'classifier-panel' });
-  const nav = el('div', { className: 'wb-tabs', ariaLabel: msg('ui.classification') });
-  nav.setAttribute('role', 'tablist');
-  const profile = select(
-    [['', msg('ui.all_profiles')], ...ctx.profiles.map((p) => [p, profileName(p)])],
-    filters.profile,
-  );
-  const warning = el('p', { className: 'wb-warning', role: 'status' }, label('profileMissing'));
-  ctx.profile = profile;
+  if (!selected.length) return append(panel, label('choose'));
+  if (selected.length > 1) return matrix(panel, ctx);
+  const account = selected[0];
+  const profile = account.profiles.includes(filters.profile) ? filters.profile : account.profiles[0] || '';
+  ctx.profile = { value: profile };
   ctx.catalogue = filters.catalogue;
-  ctx.add = (kind) =>
-    button(msg('classification.add_item', { kind: kind === 'hint' ? label('knowledge') : msg('ui.rule') }), () =>
-      ctx.edit(kind),
-    );
-  const create = el('div', { className: 'wb-create' }, [ctx.add('rule'), ctx.add('hint')]);
-  const tabs = { overview: matrix, catalogue, knowledge, simulation, runs };
+  ctx.knowledgeView = filters.knowledgeView || {};
+  ctx.reload = (target = tab, next = profile) =>
+    tools.reload(root, target, { profile: next, catalogue: ctx.catalogue, knowledgeView: ctx.knowledgeView });
+  ctx.edit = (item = null) => tools.editItem(item, ctx);
+  ctx.add = () =>
+    button(msg('classification.add_item', { kind: msg('ui.rule') }), () => ctx.edit(), { className: 'primary' });
+  const header = el('div', { className: 'wb-head' }, [
+    el('div', { className: 'wb-context' }, [
+      el('h2', {}, msg('ui.classification')),
+      el('strong', {}, account.name),
+      button(label('settings'), () => settings(ctx, account)),
+    ]),
+    el('div', { className: 'wb-profiles' }, [
+      el('strong', {}, msg('ui.profile')),
+      ...account.profiles.map((code) =>
+        button(
+          profileName(code),
+          () => {
+            ctx.catalogue = null;
+            return ctx.reload(tab, code);
+          },
+          { 'aria-pressed': String(profile === code) },
+        ),
+      ),
+    ]),
+    el('details', { className: 'wb-help' }, [
+      el('summary', {}, label('profileHelp')),
+      el('p', {}, label('profileInfo')),
+      el('p', {}, label('profileExample')),
+      el('p', {}, label('profileOrder')),
+    ]),
+  ]);
+  append(panel, header);
+  if (!profile) return append(panel, el('p', {}, label('emptyProfiles')));
+  const body = el('div', { role: 'tabpanel', id: 'classifier-panel' });
+  const nav = el('div', { className: 'wb-tabs', ariaLabel: msg('ui.classification'), role: 'tablist' });
+  const tabs = { overview: automation, catalogue, knowledge, simulation, runs };
   ctx.show = (target, options = {}) => {
     tab = target;
-    create.hidden = tab !== 'overview';
-    if (options.account !== undefined) account.value = options.account;
-    if (options.targets) account.value = options.targets.length === 1 ? options.targets[0] : '';
-    if (options.profile !== undefined) profile.value = options.profile;
-    ctx.selected = selected.filter((a) => !account.value || a.id === account.value);
-    ctx.ids = ctx.selected.map((a) => a.id);
-    warning.hidden = !profile.value || ctx.selected.some((a) => a.profiles.includes(profile.value));
     body.setAttribute('aria-labelledby', 'wb-' + tab);
     for (const node of nav.children) {
       node.setAttribute('aria-selected', String(node.dataset.view === tab));
@@ -57,7 +74,6 @@ export async function workbench(root, tab, tools, filters) {
     body.replaceChildren(content);
     return tabs[tab](content, ctx, options);
   };
-  account.onchange = profile.onchange = () => ctx.show(tab).catch((error) => notify(error.message, 'error'));
   nav.onkeydown = (event) => {
     const buttons = [...nav.children];
     const current = buttons.indexOf(event.target);
@@ -85,30 +101,8 @@ export async function workbench(root, tab, tools, filters) {
       ),
     );
 
-  append(
-    panel,
-    el('div', { className: 'wb-head' }, [
-      el('div', { className: 'wb-context' }, [
-        el('h2', {}, msg('ui.classification')),
-        selected.length > 1
-          ? field('within', account)
-          : el('span', { className: 'wb-account' }, [msg('ui.account'), ' ', el('strong', {}, selected[0]?.name)]),
-        el('span', { 'aria-hidden': 'true', className: 'wb-arrow' }, '→'),
-        field('profileFilter', profile),
-        create,
-      ]),
-      el('details', { className: 'wb-help' }, [
-        el('summary', {}, label('profileHelp')),
-        el('p', {}, label('profileInfo')),
-        el('p', {}, label('profileExample')),
-        el('p', {}, label('profileOrder')),
-      ]),
-      warning,
-      nav,
-    ]),
-    body,
-  );
-  if (!ctx.ids.length) return append(body, label('choose'));
+  append(header, nav);
+  append(panel, body);
   await ctx.show(tab);
 }
 
@@ -117,79 +111,87 @@ function profileName(code) {
 }
 
 function matrix(root, ctx) {
-  const disabled = check(false);
-  const section = el('div');
-  const refresh = () => {
-    const accounts = ctx.selected.concat(disabled.checked ? ctx.accounts.filter((a) => !a.enabled) : []);
-    const rows = accounts.map((a) => [
-      a.name,
-      button(joinMessages(a.profiles.map(profileName), ' → '), () => settings(ctx, [a]), { disabled: !a.enabled }),
-      ...stages.map((stage) => {
-        const active = a.stages[stage] && a.enabled && (!ctx.profile.value || a.profiles.includes(ctx.profile.value));
-        const count = ctx.items.filter(
-          (i) =>
-            i.kind === stage &&
-            i.effective[a.id] === 'active' &&
-            (!ctx.profile.value || ctx.profile.value === i.profile_code),
-        ).length;
-        const text = active
-          ? (stage === 'llm' && !ctx.llm.enabled) || (stage === 'import' && !Object.keys(ctx.imports).length)
-            ? label('unavailable')
-            : label('on')
-          : label('off');
-        return button(
-          [text, ...(stage === 'rule' ? [' · ', String(count)] : [])],
-          () => ctx.show('catalogue', { account: a.id, stage }),
-          { className: active ? 'wb-on' : '', disabled: !a.enabled },
-        );
-      }),
-      button(label('ui.edit'), () => settings(ctx, [a]), { disabled: !a.enabled }),
-    ]);
-    section.replaceChildren(table(['ui.account', 'profiles', ...stages, ''], rows));
-  };
-  disabled.onchange = refresh;
+  const rows = ctx.selected.map((a) => {
+    const count = (kind) => String(ctx.items.filter((i) => i.kind === kind && i.effective[a.id] === 'active').length);
+    const open = () =>
+      window.dispatchEvent(
+        new CustomEvent('dagoberd:navigate', { detail: { accountIds: [a.id], tab: 'classification' } }),
+      );
+    return [
+      button(a.name, open),
+      a.profiles.length ? joinMessages(a.profiles.map(profileName), ' · ') : label('off'),
+      a.stages.rule ? count('rule') : label('off'),
+      label(a.profiles.length && a.stages.history ? 'on' : 'off'),
+      label(!a.profiles.length || !a.stages.llm ? 'off' : ctx.llm.enabled ? 'on' : 'unavailable'),
+      count('hint'),
+    ];
+  });
   append(
     root,
     el('h2', {}, label('overviewTitle')),
-    el('p', { className: 'wb-explanation' }, label('filterInfo')),
-    bar(
-      button(label('settings'), () => settings(ctx, ctx.selected)),
-      field('inactive', disabled),
-      button(label('simulateAll'), () => ctx.show('simulation')),
-    ),
-    section,
-    el('p', {}, label('privacy')),
+    el('p', {}, label('matrixHelp')),
+    table(['ui.account', 'profileSettings', 'ruleTitle', 'historyTitle', 'llmTitle', 'knowledge'], rows),
   );
-  refresh();
 }
 
-function settings(ctx, accounts) {
-  const first = accounts[0];
-  const content = el('div', {}, el('strong', {}, ctx.names(accounts.map((a) => a.id))));
-  const changes = { stages: {}, settings: {} };
-  const mixed = (fn) => accounts.some((a) => fn(a) !== fn(first));
+function automation(root, ctx, options) {
+  const a = ctx.selected[0];
+  const profile = ctx.profile.value;
+  const test = (types, items = []) => ctx.show('simulation', { types, items });
+  const total = (kind) =>
+    ctx.items.filter(
+      (i) => i.kind === kind && (!i.profile_code || i.profile_code === profile) && i.effective[a.id] === 'active',
+    ).length;
   append(
-    content,
-    el('h4', {}, label('profileSettings')),
+    root,
+    el('div', { className: 'wb-list-head' }, [
+      el('p', {}, label('accountWide')),
+      button(label('simulateAll'), () => test(stages), { className: 'primary' }),
+    ]),
+  );
+  for (const kind of stages) {
+    const block = stageBlock(
+      ctx,
+      kind,
+      kind === 'rule' ? total('rule') : null,
+      options.stage === kind,
+      () => test([kind]),
+      () => {},
+    );
+    append(root, block.section);
+    const actions = block.section.querySelector('.wb-stage-tools');
+    if (kind === 'rule') actions.prepend(button(label('catalogue'), () => ctx.show('catalogue')));
+    if (kind === 'history') actions.prepend(button(label('patterns'), () => patterns(ctx, a, profile, test)));
+    if (kind === 'llm')
+      actions.prepend(button([label('knowledge'), ' (' + total('hint') + ')'], () => ctx.show('knowledge')));
+    if (kind === 'import') mappings(block.content, ctx, a);
+    if (kind === 'llm')
+      append(block.content, a.stages.llm ? ctx.tools.llmPanel(a, ctx.llm, [profile]) : label('disabled'));
+    if (kind === 'history') append(block.content, el('p', {}, msg('rule.history')));
+    if (kind === 'rule') append(block.content, el('p', {}, label('ruleHelp')));
+  }
+}
+
+function settings(ctx, first) {
+  const content = el('div', {}, [
+    el('strong', {}, first.name),
     el('p', {}, label('profileOrder')),
     el('p', {}, label('profileDefault')),
-  );
+  ]);
   let codes = [...first.profiles];
   const list = el('div');
   const render = () => {
     clear(list);
     for (const [i, p] of [...codes, ...ctx.profiles.filter((p) => !codes.includes(p))].entries()) {
       const box = check(codes.includes(p));
-      box.indeterminate = !changes.profiles && mixed((a) => a.profiles.includes(p));
-      box.disabled = box.checked && codes.length === 1 && !box.indeterminate;
       box.onchange = () => {
         codes = box.checked ? [...new Set([...codes, p])] : codes.filter((c) => c !== p);
-        changes.profiles = codes;
+
         render();
       };
       const move = (j) => {
         [codes[i], codes[j]] = [codes[j], codes[i]];
-        changes.profiles = codes;
+
         render();
       };
       append(
@@ -201,36 +203,16 @@ function settings(ctx, accounts) {
         ),
       );
     }
-    append(
-      list,
-      el(
-        'p',
-        {},
-        changes.profiles || !mixed((a) => a.profiles.join())
-          ? codes.length
-            ? joinMessages(codes.map(profileName), ' → ')
-            : msg('ui.all_profiles')
-          : label('mixed'),
-      ),
-    );
+    if (!codes.length) append(list, el('p', {}, label('emptyProfiles')));
   };
   render();
-  append(
-    content,
-    list,
-    button(msg('ui.restore_defaults'), () => {
-      codes = [...ctx.profiles];
-      changes.profiles = [];
-      render();
-    }),
-  );
-  append(content, el('h4', {}, label('stageSettings')));
-  stageFields(content, accounts, changes);
+  append(content, list);
   const node = dialog(label('settings'), content, [
     button(msg('ui.save'), async () => {
-      await save(accounts, changes);
+      await save([first], { profiles: codes });
       node.close();
-      await ctx.reload();
+      ctx.catalogue = null;
+      await ctx.reload('overview');
     }),
   ]);
 }
@@ -249,9 +231,8 @@ function impact(ctx, item, ids) {
   return button([text, ' ›'], show, { className: 'wb-impact' + (active ? ' is-active' : ''), title: label('details') });
 }
 
-function catalogue(root, ctx, options) {
+function catalogue(root, ctx) {
   root.className = 'wb-catalogue';
-  const stage = select([['', label('all')], ...stages.map((s) => [s, label(s)])], options.stage);
   const active = select([
     ['', label('all')],
     ['active', label('on')],
@@ -271,28 +252,20 @@ function catalogue(root, ctx, options) {
   const search = el('input', { type: 'search', placeholder: msg('ui.search') });
   const body = el('div');
   const chosen = new Set();
-  const expanded = ctx.catalogue?.expanded || new Map();
-  if (ctx.catalogue && !options.stage) {
-    [stage.value, active.value, scope.value, order.value, search.value] = ctx.catalogue.values;
-  }
-  const test = (types, items = [], targets = ctx.ids, profile = ctx.profile.value) =>
-    ctx.show('simulation', { types, items, targets, profile });
+  if (ctx.catalogue) [active.value, scope.value, order.value, search.value] = ctx.catalogue;
+  const test = (types, items = []) => ctx.show('simulation', { types, items });
   const refresh = () => {
-    ctx.catalogue = { expanded, values: [stage.value, active.value, scope.value, order.value, search.value] };
+    ctx.catalogue = [active.value, scope.value, order.value, search.value];
     chosen.clear();
-    const accounts = ctx.selected;
-    const types = stage.value ? [stage.value] : stages;
-    const visible = ctx.items
+    const section = body;
+    const entries = ctx.items
       .filter((i) => {
         const kind = i.scope.group ? 'group' : i.account_id || i.scope.accounts ? 'list' : 'global';
         const reasons = ctx.ids.map((id) => i.effective[id]).filter(Boolean);
         return (
-          types.includes(i.kind) &&
-          (!ctx.profile.value || i.profile_code === ctx.profile.value) &&
-          (reasons.length ||
-            (!state.accountIds.length &&
-              ctx.selected.length === ctx.accounts.filter((a) => a.enabled).length &&
-              !Object.keys(i.effective).length)) &&
+          i.kind === 'rule' &&
+          i.profile_code === ctx.profile.value &&
+          reasons.length &&
           (!active.value || (active.value === 'active') === reasons.includes('active')) &&
           (!scope.value || kind === scope.value) &&
           [i.name, i.text, i.pattern, i.category_code, i.profile_code]
@@ -307,181 +280,112 @@ function catalogue(root, ctx, options) {
           : String(a[order.value] || a.text || '').localeCompare(String(b[order.value] || b.text || '')),
       );
     clear(body);
-    const selected = button(label('testSelected'), () => test(types, [...chosen]), { disabled: true });
-    const blocks = [];
-    const toggleAll = button(label('toggleAll'), () => {
-      const open = blocks.some((block) => !block.expanded());
-      for (const block of blocks) block.expand(open);
-    });
-    function updateToggle() {
-      toggleAll.replaceChildren();
-      append(toggleAll, label(blocks.some((block) => !block.expanded()) ? 'toggleAll' : 'collapseAll'));
-    }
-    const showRules = types.some((type) => type === 'rule');
-    filters.hidden = !showRules;
+    const selected = button(label('testSelected'), () => test(['rule'], [...chosen]), { disabled: true });
     append(
       body,
-      el('div', { className: 'wb-batch' }, [
-        types.length > 1 && toggleAll,
-        showRules && selected,
-        types.length > 1 && button(label('simulateAll'), () => test(types), { className: 'primary' }),
+      el('div', { className: 'wb-list-head' }, [
+        el('strong', {}, [label('ruleList'), ' (' + entries.length + ')']),
+        bar(
+          selected,
+          button(label('testStage'), () => test(['rule'])),
+          ctx.add(),
+        ),
       ]),
     );
-    for (const kind of types) {
-      const entries = visible.filter((i) => i.kind === kind);
-      const isList = kind === 'rule';
-      const open = stage.value || (isList && search.value) || (expanded.get(kind) ?? entries.length > 0);
-      const block = stageBlock(
-        ctx,
-        kind,
-        isList ? entries.length : null,
-        !!open,
-        () => test([kind]),
-        (value) => {
-          expanded.set(kind, value);
-          updateToggle();
-        },
-      );
-      blocks.push(block);
-      append(body, block.section);
-      const section = block.content;
-      if (kind === 'llm')
-        append(
-          section,
-          bar(
-            button(label('knowledge'), () => ctx.show('knowledge')),
-            label('knowledgeHelp'),
-          ),
-        );
-      if (isList) {
-        append(
-          section,
-          el('div', { className: 'wb-list-head' }, [el('strong', {}, label(kind + 'List')), ctx.add(kind)]),
-        );
-        if (!entries.length) {
-          append(section, el('p', { className: 'muted' }, label('noEntries')));
-          continue;
-        }
-        append(
-          section,
-          pages(entries, (items) =>
-            table(
-              ['', 'ui.rank', 'ui.name', 'ui.profile', 'ui.category', 'ui.scope', 'impact', 'actions'],
-              items.map((i) => {
-                const box = check(chosen.has(i.id));
-                box.ariaLabel = i.name || i.text;
-                box.disabled = !i.pattern || !i.category_code;
-                box.onchange = () => {
-                  if (box.checked) chosen.add(i.id);
-                  else chosen.delete(i.id);
-                  selected.disabled = !chosen.size;
-                };
-                const affected = ctx.names(Object.keys(i.effective));
-                const scopeName = i.scope.group
-                  ? ctx.groups.find((g) => g.id === i.scope.group)?.name || '—'
-                  : i.account_id || i.scope.accounts
-                    ? Object.keys(i.effective).length > 1
-                      ? msg('scope.account_count', { count: Object.keys(i.effective).length })
-                      : affected
-                    : msg('scope.all_accounts');
-                const more = () => {
-                  const node = dialog(
-                    [label('more'), ' · ', i.name || i.text],
-                    el('div', {}, [
-                      el('p', {}, describeFilter(i.pattern)),
-                      field('ui.scope', affected),
-                      bar(
-                        button(label('copy'), () => {
-                          node.close();
-                          ctx.edit(i.kind, { ...i, id: null, active: false });
-                        }),
-                        button(
-                          msg('ui.delete'),
-                          async () => {
-                            if (!confirm(String(msg('ui.delete_entry')) + ' ' + affected)) return;
-                            await api(
-                              '/' + (i.legacy ? 'hint' : i.kind) + 's/' + i.id + '?expected_version=' + i.version,
-                              {
-                                method: 'DELETE',
-                              },
-                            );
-                            node.close();
-                            await ctx.reload();
-                          },
-                          { className: 'wb-delete' },
-                        ),
-                      ),
-                    ]),
-                  );
-                };
-                const actions = el('div', { className: 'wb-actions' }, [
-                  button(msg('ui.edit'), () => ctx.edit(i.kind, i)),
-                  button(label('simulate'), () =>
-                    i.pattern && i.category_code
-                      ? test([i.kind], [i.id], ctx.ids, i.profile_code)
-                      : ctx.show('catalogue', { stage: 'llm', account: ctx.ids.length === 1 ? ctx.ids[0] : '' }),
+    if (!entries.length) return append(section, el('p', {}, label('noEntries')));
+    append(
+      section,
+      pages(entries, (items) =>
+        table(
+          ['', 'ui.rank', 'ui.name', 'ui.profile', 'ui.category', 'ui.scope', 'impact', 'actions'],
+          items.map((i) => {
+            const box = check(chosen.has(i.id));
+            box.ariaLabel = i.name || i.text;
+            box.disabled = !i.pattern || !i.category_code;
+            box.onchange = () => {
+              if (box.checked) chosen.add(i.id);
+              else chosen.delete(i.id);
+              selected.disabled = !chosen.size;
+            };
+            const affected = ctx.names(Object.keys(i.effective));
+            const scopeName = i.scope.group
+              ? ctx.groups.find((g) => g.id === i.scope.group)?.name || '—'
+              : i.account_id || i.scope.accounts
+                ? Object.keys(i.effective).length > 1
+                  ? msg('scope.account_count', { count: Object.keys(i.effective).length })
+                  : affected
+                : msg('scope.all_accounts');
+            const more = () => {
+              const node = dialog(
+                [label('more'), ' · ', i.name || i.text],
+                el('div', {}, [
+                  el('p', {}, describeFilter(i.pattern)),
+                  field('ui.scope', affected),
+                  bar(
+                    button(label('copy'), () => {
+                      node.close();
+                      ctx.edit({
+                        ...i,
+                        id: null,
+                        active: false,
+                        scope: {},
+                        account_id: ctx.ids[0],
+                        effective: {},
+                      });
+                    }),
+                    button(label('copyAccount'), () => {
+                      node.close();
+                      copyAccount(
+                        ctx,
+                        (a) =>
+                          ctx.edit({
+                            ...i,
+                            id: null,
+                            active: false,
+                            scope: {},
+                            account_id: a.id,
+                            effective: {},
+                          }),
+                        i.profile_code,
+                      );
+                    }),
+                    button(
+                      msg('ui.delete'),
+                      async () => {
+                        if (!confirm(String(msg('ui.delete_entry')) + ' ' + affected)) return;
+                        await api('/' + (i.legacy ? 'hint' : i.kind) + 's/' + i.id + '?expected_version=' + i.version, {
+                          method: 'DELETE',
+                        });
+                        node.close();
+                        await ctx.reload();
+                      },
+                      { className: 'wb-delete' },
+                    ),
                   ),
-                  button('…', more, { ariaLabel: label('more'), title: label('more') }),
-                ]);
-                const pattern = describeFilter(i.pattern);
-                const caption = (key) =>
-                  el('span', { className: 'wb-mobile-label', 'aria-hidden': 'true' }, label(key));
-                return [
-                  box,
-                  [caption('ui.rank'), String(i.priority)],
-                  [
-                    el('strong', {}, i.name || i.text),
-                    el('small', { className: 'wb-pattern', title: pattern }, pattern),
-                  ],
-                  [caption('ui.profile'), profileName(i.profile_code)],
-                  [caption('ui.category'), i.category_code || label('llm')],
-                  [caption('ui.scope'), scopeName],
-                  [caption('impact'), impact(ctx, i, ctx.ids)],
-                  actions,
-                ];
-              }),
-            ),
-          ),
-        );
-        continue;
-      }
-      for (const a of accounts) {
-        const profiles = a.profiles.filter((p) => !ctx.profile.value || p === ctx.profile.value);
-        const accountContent = el('div', { className: 'wb-stage-account' });
-        if (accounts.length > 1) {
-          append(
-            section,
-            el('details', {}, [
-              el('summary', {}, [a.name, ' · ', label(a.stages[kind] ? 'on' : 'off')]),
-              accountContent,
-            ]),
-          );
-          append(
-            accountContent,
-            bar(
-              button(label('configureStage'), () => configureStage({ ...ctx, selected: [a], ids: [a.id] }, kind)),
-              button(label('simulate'), () => test([kind], [], [a.id])),
-            ),
-          );
-        } else append(section, accountContent);
-        if (!profiles.length) {
-          append(accountContent, label('profile'));
-          continue;
-        }
-        if (kind === 'history')
-          append(
-            accountContent,
-            bar(
-              el('strong', {}, label('patterns')),
-              ...profiles.map((p) => button(profileName(p), () => patterns(ctx, a, p, test))),
-            ),
-          );
-        if (kind === 'import') mappings(accountContent, ctx, a);
-        if (kind === 'llm')
-          append(accountContent, a.stages.llm ? ctx.tools.llmPanel(a, ctx.llm, profiles) : label('disabled'));
-      }
-    }
-    updateToggle();
+                ]),
+              );
+            };
+            const actions = el('div', { className: 'wb-actions' }, [
+              button(msg('ui.edit'), () => ctx.edit(i)),
+              button(label('simulate'), () => test(['rule'], [i.id])),
+              button('…', more, { ariaLabel: label('more'), title: label('more') }),
+            ]);
+            const pattern = describeFilter(i.pattern);
+            const caption = (key) => el('span', { className: 'wb-mobile-label', 'aria-hidden': 'true' }, label(key));
+            return [
+              box,
+              [caption('ui.rank'), String(i.priority)],
+              [el('strong', {}, i.name || i.text), el('small', { className: 'wb-pattern', title: pattern }, pattern)],
+              [caption('ui.profile'), profileName(i.profile_code)],
+              [caption('ui.category'), i.category_code || label('llm')],
+              [caption('ui.scope'), scopeName],
+              [caption('impact'), impact(ctx, i, ctx.ids)],
+              actions,
+            ];
+          }),
+        ),
+      ),
+    );
   };
   const filters = el('div', { className: 'wb-filters', role: 'group', ariaLabel: label('ruleFilters') }, [
     field('ui.status', active),
@@ -489,8 +393,8 @@ function catalogue(root, ctx, options) {
     field('sort', order),
     field('search', search),
   ]);
-  for (const input of [stage, active, scope, order, search]) input.oninput = refresh;
-  append(root, el('div', { className: 'wb-filter-row' }, [field('stage', stage), filters]), body);
+  for (const input of [active, scope, order, search]) input.oninput = refresh;
+  append(root, filters, body);
   refresh();
 }
 
@@ -540,7 +444,7 @@ async function patterns(ctx, a, profile, test) {
                         ? r.counterparty
                         : r.value;
                   node.close();
-                  ctx.edit('rule', {
+                  ctx.edit({
                     account_id: a.id,
                     profile_code: profile,
                     name: r.value,
@@ -614,92 +518,4 @@ function mappings(section, ctx, a) {
       ),
     );
   }
-}
-
-function knowledge(root, ctx) {
-  const search = el('input', { type: 'search', placeholder: msg('ui.search') });
-  const list = el('div');
-  const items = ctx.items.filter(
-    (i) =>
-      i.kind === 'hint' &&
-      (!ctx.profile.value || i.profile_code === ctx.profile.value) &&
-      ctx.ids.some((id) => id in i.effective),
-  );
-  const render = () => {
-    const filtered = items.filter((i) => i.text.toLowerCase().includes(search.value.trim().toLowerCase()));
-    list.replaceChildren(
-      filtered.length
-        ? pages(filtered, (rows) =>
-            table(
-              ['knowledge', 'ui.profile', 'ui.scope', 'validity', 'impact', 'actions'],
-              rows.map((i) => [
-                el('div', { className: 'wb-knowledge-text' }, i.text),
-                profileName(i.profile_code),
-                i.scope.group
-                  ? ctx.groups.find((g) => g.id === i.scope.group)?.name || '—'
-                  : i.account_id || i.scope.accounts
-                    ? ctx.names(Object.keys(i.effective))
-                    : msg('scope.all_accounts'),
-                i.valid_from || i.valid_to ? [i.valid_from || '…', ' – ', i.valid_to || '…'] : label('unlimited'),
-                impact(ctx, i, ctx.ids),
-                bar(
-                  button(msg('ui.edit'), () => ctx.edit('hint', i)),
-                  button(label('copy'), () => ctx.edit('hint', { ...i, id: null, active: false })),
-                  button(msg('ui.delete'), async () => {
-                    if (!confirm(String(msg('ui.delete_entry')) + ' ' + ctx.names(Object.keys(i.effective)))) return;
-                    await api('/hints/' + i.id + '?expected_version=' + i.version, { method: 'DELETE' });
-                    await ctx.reload();
-                  }),
-                ),
-              ]),
-            ),
-          )
-        : el('p', {}, label('noContext')),
-    );
-  };
-  search.oninput = render;
-  const account = select(ctx.selected.map((a) => [a.id, a.name]));
-  const profile = select(
-    ctx.profiles.map((p) => [p, profileName(p)]),
-    ctx.profile.value || ctx.selected[0].profiles[0],
-  );
-  const today = new Date();
-  const day = el('input', {
-    type: 'date',
-    value: new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
-  });
-  const output = el('div', { role: 'status' });
-  const params = () => ({ account_id: account.value, profile_code: profile.value, booking_date: day.value });
-  const check = button(label('checkContext'), async () => {
-    if (!day.value) {
-      day.reportValidity();
-      return;
-    }
-    const values = params();
-    const result = await request('context', values);
-    if (JSON.stringify(values) !== JSON.stringify(params())) return;
-    output.replaceChildren(
-      ...(result.texts.length
-        ? result.texts.map((t) => el('p', { className: 'wb-knowledge-text' }, t))
-        : [el('p', {}, label(result.available ? 'noContext' : 'disabled'))]),
-    );
-  });
-  day.required = true;
-  for (const control of [account, profile, day]) control.oninput = () => clear(output);
-  append(
-    root,
-    el('div', { className: 'wb-list-head' }, [el('h3', {}, label('knowledge')), ctx.add('hint')]),
-    el('p', {}, label('knowledgeHelp')),
-    el('section', { className: 'wb-context-check' }, [
-      el('strong', {}, label('checkHelp')),
-      bar(field('ui.account', account), field('ui.profile', profile), field('bookingDate', day), check),
-      output,
-    ]),
-    bar(
-      field('knowledge', search),
-      button(label('aiSettings'), () => configureStage(ctx, 'llm')),
-    ),
-    list,
-  );
-  render();
 }

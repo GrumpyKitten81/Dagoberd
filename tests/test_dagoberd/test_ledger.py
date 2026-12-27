@@ -7,6 +7,7 @@ import pytest
 from dagoberd.ledger.classification import ClassificationService
 from dagoberd.ledger.database import LedgerDatabase
 from dagoberd.ledger.models import NormalizedTransaction, from_minor_units, to_minor_units
+from dagoberd.ledger.pipeline import PipelineConfig
 from dagoberd.ledger.repository import (
     LedgerRepository,
     SourceTransactionConflictError,
@@ -118,6 +119,7 @@ def test_rule_then_history_classification(repository):
         "bestätigt",
         expected_version=july["version"],
     )
+    PipelineConfig(repository).set_account_profiles(august["account_id"], ["freelance"])
     result = ClassificationService(repository).classify(august["id"], "freelance")
     assert result is not None
 

@@ -282,7 +282,7 @@ class ClassificationService:
 
     def profile_available(self, account_id: str, profile_code: str) -> bool:
         profiles = self.pipeline.account_profiles(account_id)
-        return not profiles or any(profile["code"] == profile_code for profile in profiles)
+        return any(profile["code"] == profile_code for profile in profiles)
 
     def context_for(
         self, profile_code: str, account_id: str, booking_date: str
@@ -299,7 +299,7 @@ class ClassificationService:
                 not account
                 or not account[0]
                 or not stages["llm"]
-                or (profiles and not any(p["code"] == profile_code for p in profiles))
+                or not any(p["code"] == profile_code for p in profiles)
                 or not allowed_categories(connection, account_id, profile_code)
             ):
                 return None
@@ -310,12 +310,12 @@ class ClassificationService:
             return texts + [
                 redact_text(row["text"], self.privacy) or ""
                 for row in connection.execute(
-                    f"""SELECT h.text FROM ledger_hints h JOIN ledger_profiles p ON p.id=h.profile_id
-                   WHERE p.code=? AND h.active=1 AND {scope_condition("h")}
+                    f"""SELECT h.text FROM ledger_hints h LEFT JOIN ledger_profiles p ON p.id=h.profile_id
+                   WHERE (h.profile_id IS NULL OR p.code=?) AND h.active=1 AND {scope_condition("h")}
                    AND h.pattern IS NULL AND h.category_id IS NULL
                    AND (h.valid_from IS NULL OR h.valid_from<=?)
                    AND (h.valid_to IS NULL OR h.valid_to>=?)
-                   ORDER BY h.priority, h.created_at, h.id""",
+                   ORDER BY h.profile_id IS NOT NULL,h.account_id IS NOT NULL,h.priority, h.created_at, h.id""",
                     (profile_code, account_id, booking_date, booking_date),
                 )
             ]

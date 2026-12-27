@@ -182,6 +182,7 @@ def test_disabled_stages_allow_history_and_suppress_llm(tmp_path):
 
 def test_explain_shows_configured_llm_as_suggestion(tmp_path):
     repository, service, account_id = _setup(tmp_path)
+    PipelineConfig(repository).set_account_profiles(account_id, ["freelance"])
     transaction = _transaction(service, account_id, "llm-explanation", "No deterministic match")
     explanation = ClassificationService(repository, CountingLLM(), llm_model="test-model").explain(
         transaction["id"], "freelance"

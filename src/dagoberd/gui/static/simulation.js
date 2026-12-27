@@ -15,7 +15,6 @@ export async function simulation(
   ctx,
   { types = stages, items = [], targets = ctx.ids, profile = ctx.profile.value } = {},
 ) {
-  ctx.profile.value = profile;
   const start = el('input', { type: 'date' });
   const end = el('input', { type: 'date' });
   const existing = check(false);
@@ -60,7 +59,7 @@ export async function simulation(
     bar(
       button(label('simulate'), go),
       button(label('llm'), () =>
-        ctx.show('catalogue', { stage: 'llm', account: targets.length === 1 ? targets[0] : '' }),
+        ctx.show('overview', { stage: 'llm', account: targets.length === 1 ? targets[0] : '' }),
       ),
     ),
     output,

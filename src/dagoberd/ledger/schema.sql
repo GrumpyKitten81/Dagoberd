@@ -480,7 +480,8 @@ CREATE TABLE IF NOT EXISTS ledger_hints (
     valid_from TEXT,
     valid_to TEXT,
     id TEXT PRIMARY KEY,
-    profile_id TEXT NOT NULL REFERENCES ledger_profiles(id),
+    title TEXT NOT NULL DEFAULT '',
+    profile_id TEXT REFERENCES ledger_profiles(id),
     text TEXT NOT NULL,
     pattern TEXT,
     category_id TEXT REFERENCES ledger_categories(id),
@@ -730,3 +731,10 @@ CREATE TABLE IF NOT EXISTS ledger_classification_runs (
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     executed_at TEXT
 );
+
+CREATE TRIGGER IF NOT EXISTS ledger_default_account_profile
+AFTER INSERT ON ledger_accounts
+BEGIN
+    INSERT INTO ledger_account_profiles(account_id,profile_id,position)
+    SELECT NEW.id,id,0 FROM ledger_profiles WHERE code='household';
+END;

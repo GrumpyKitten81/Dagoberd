@@ -13,6 +13,7 @@ from dagoberd.documents.matching import DocumentMatcher
 from dagoberd.ledger.classification import ClassificationService
 from dagoberd.ledger.database import LedgerDatabase
 from dagoberd.ledger.models import NormalizedTransaction
+from dagoberd.ledger.pipeline import PipelineConfig
 from dagoberd.ledger.repository import LedgerRepository
 from dagoberd.llm.base import (
     LLMClassificationInput,
@@ -78,6 +79,7 @@ def test_llm_is_redacted_and_remains_reviewable_suggestion(tmp_path):
         [_transaction("invoice-123", "one", "-20.00", "IBAN DE02120300000000202051 123456789")],
     )
     transaction = repository.list_transactions()[0]
+    PipelineConfig(repository).set_account_profiles(transaction["account_id"], ["freelance"])
     fake = FakeLLM()
 
     identifier = ClassificationService(
@@ -111,6 +113,7 @@ def test_hint_priority_and_split_revert(tmp_path):
         "file", "test", [_transaction("one", "one", "-100.00", "Speziallieferant")]
     )
     transaction = repository.list_transactions()[0]
+    PipelineConfig(repository).set_account_profiles(transaction["account_id"], ["freelance"])
     repository.add_hint(
         "freelance",
         "Speziallieferant ist betrieblich",
