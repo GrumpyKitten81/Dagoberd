@@ -61,7 +61,17 @@ export function stageFields(content, accounts, changes, stage) {
       ),
       field('minimum', minimum),
     );
-  if (!stage || stage === 'llm') append(content, el('h4', {}, label('llm')), field('instruction', instruction));
+  if (!stage || stage === 'llm')
+    append(
+      content,
+      el('h4', {}, label('llm')),
+      toggle(
+        'useKnowledge',
+        (a) => a.stages.hint,
+        (v) => (changes.stages.hint = v),
+      ),
+      field('instruction', instruction),
+    );
 }
 
 export function configureStage(ctx, stage) {

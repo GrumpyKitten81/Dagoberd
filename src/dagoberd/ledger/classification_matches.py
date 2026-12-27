@@ -29,18 +29,22 @@ Matcher = Callable[[Record], StageResult | None]
 
 
 def pattern_matches(
-    connection: sqlite3.Connection, account: str, profile: str, stage: str
+    connection: sqlite3.Connection, account: str, profile: str
 ) -> Callable[[Record], Iterable[StageResult]]:
-    hint = stage == "hint"
-    table = "ledger_hints" if hint else "ledger_rules"
+    # Keep old pattern IDs and regex semantics while ranking them as static rules.
     patterns = [
-        (r, compile_pattern(r["pattern"], hint=hint))
+        (r, compile_pattern(r["pattern"], hint=bool(r["legacy"])))
         for r in connection.execute(
-            f"""SELECT r.*, c.code AS category_code FROM {table} r
+            f"""WITH definitions AS (
+                 SELECT id,name,pattern,priority,created_at,profile_id,category_id,account_id,scope_json,0 legacy
+                 FROM ledger_rules WHERE active=1
+                 UNION ALL
+                 SELECT id,text,pattern,priority,created_at,profile_id,category_id,account_id,scope_json,1
+                 FROM ledger_hints WHERE active=1 AND pattern IS NOT NULL AND category_id IS NOT NULL)
+               SELECT r.*, c.code AS category_code FROM definitions r
                JOIN ledger_profiles p ON p.id=r.profile_id JOIN ledger_categories c ON c.id=r.category_id
-               WHERE p.code=? AND r.active=1 AND r.pattern IS NOT NULL
-                 AND {scope_condition("r")}
-               ORDER BY r.priority, r.created_at, r.id""",
+               WHERE p.code=? AND {scope_condition("r")}
+               ORDER BY r.priority,r.legacy,r.created_at,r.id""",
             (profile, account),
         )
     ]
@@ -49,10 +53,10 @@ def pattern_matches(
         for rule, predicate in patterns:
             if predicate(transaction):
                 yield StageResult(
-                    stage,
+                    "rule",
                     rule["category_code"],
-                    0.9 if hint else 1.0,
-                    f"Nutzerhinweis: {rule['text']}" if hint else f"Regel: {rule['name']}",
+                    1.0,
+                    f"Regel: {rule['name']}",
                     rule["id"],
                     {"pattern": rule["pattern"], "priority": rule["priority"]},
                 )
@@ -60,10 +64,8 @@ def pattern_matches(
     return match
 
 
-def pattern_matcher(
-    connection: sqlite3.Connection, account: str, profile: str, stage: str
-) -> Matcher:
-    matches = pattern_matches(connection, account, profile, stage)
+def pattern_matcher(connection: sqlite3.Connection, account: str, profile: str) -> Matcher:
+    matches = pattern_matches(connection, account, profile)
     allowed = allowed_categories(connection, account, profile)
     return lambda row: next((hit for hit in matches(row) if hit.category_code in allowed), None)
 

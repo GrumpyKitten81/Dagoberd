@@ -4,7 +4,7 @@ import { append, clear, dialog, el, notify } from './dom.js';
 import { api, apiUpload, state } from './store.js';
 import { builtinLabel, joinMessages, msg } from './i18n.js';
 import { describeFilter } from './rule-filter.js';
-import { bar, button, check, field, label, pages, select, stages, table } from './workbench-controls.js';
+import { bar, button, check, field, label, pages, request, select, stages, table } from './workbench-controls.js';
 import { simulation, runs } from './simulation.js';
 
 export async function workbench(root, tab, tools, filters) {
@@ -33,9 +33,12 @@ export async function workbench(root, tab, tools, filters) {
   const warning = el('p', { className: 'wb-warning', role: 'status' }, label('profileMissing'));
   ctx.profile = profile;
   ctx.catalogue = filters.catalogue;
-  ctx.add = (kind) => button(msg('classification.add_item', { kind: msg(`ui.${kind}`) }), () => ctx.edit(kind));
+  ctx.add = (kind) =>
+    button(msg('classification.add_item', { kind: kind === 'hint' ? label('knowledge') : msg('ui.rule') }), () =>
+      ctx.edit(kind),
+    );
   const create = el('div', { className: 'wb-create' }, [ctx.add('rule'), ctx.add('hint')]);
-  const tabs = { overview: matrix, catalogue, simulation, runs };
+  const tabs = { overview: matrix, catalogue, knowledge, simulation, runs };
   ctx.show = (target, options = {}) => {
     tab = target;
     create.hidden = tab !== 'overview';
@@ -135,7 +138,7 @@ function matrix(root, ctx) {
             : label('on')
           : label('off');
         return button(
-          [text, ...(['rule', 'hint'].includes(stage) ? [' · ', String(count)] : [])],
+          [text, ...(stage === 'rule' ? [' · ', String(count)] : [])],
           () => ctx.show('catalogue', { account: a.id, stage }),
           { className: active ? 'wb-on' : '', disabled: !a.enabled },
         );
@@ -314,7 +317,7 @@ function catalogue(root, ctx, options) {
       toggleAll.replaceChildren();
       append(toggleAll, label(blocks.some((block) => !block.expanded()) ? 'toggleAll' : 'collapseAll'));
     }
-    const showRules = types.some((type) => type === 'rule' || type === 'hint');
+    const showRules = types.some((type) => type === 'rule');
     filters.hidden = !showRules;
     append(
       body,
@@ -326,7 +329,7 @@ function catalogue(root, ctx, options) {
     );
     for (const kind of types) {
       const entries = visible.filter((i) => i.kind === kind);
-      const isList = kind === 'rule' || kind === 'hint';
+      const isList = kind === 'rule';
       const open = stage.value || (isList && search.value) || (expanded.get(kind) ?? entries.length > 0);
       const block = stageBlock(
         ctx,
@@ -342,6 +345,14 @@ function catalogue(root, ctx, options) {
       blocks.push(block);
       append(body, block.section);
       const section = block.content;
+      if (kind === 'llm')
+        append(
+          section,
+          bar(
+            button(label('knowledge'), () => ctx.show('knowledge')),
+            label('knowledgeHelp'),
+          ),
+        );
       if (isList) {
         append(
           section,
@@ -388,9 +399,12 @@ function catalogue(root, ctx, options) {
                           msg('ui.delete'),
                           async () => {
                             if (!confirm(String(msg('ui.delete_entry')) + ' ' + affected)) return;
-                            await api('/' + i.kind + 's/' + i.id + '?expected_version=' + i.version, {
-                              method: 'DELETE',
-                            });
+                            await api(
+                              '/' + (i.legacy ? 'hint' : i.kind) + 's/' + i.id + '?expected_version=' + i.version,
+                              {
+                                method: 'DELETE',
+                              },
+                            );
                             node.close();
                             await ctx.reload();
                           },
@@ -600,4 +614,92 @@ function mappings(section, ctx, a) {
       ),
     );
   }
+}
+
+function knowledge(root, ctx) {
+  const search = el('input', { type: 'search', placeholder: msg('ui.search') });
+  const list = el('div');
+  const items = ctx.items.filter(
+    (i) =>
+      i.kind === 'hint' &&
+      (!ctx.profile.value || i.profile_code === ctx.profile.value) &&
+      ctx.ids.some((id) => id in i.effective),
+  );
+  const render = () => {
+    const filtered = items.filter((i) => i.text.toLowerCase().includes(search.value.trim().toLowerCase()));
+    list.replaceChildren(
+      filtered.length
+        ? pages(filtered, (rows) =>
+            table(
+              ['knowledge', 'ui.profile', 'ui.scope', 'validity', 'impact', 'actions'],
+              rows.map((i) => [
+                el('div', { className: 'wb-knowledge-text' }, i.text),
+                profileName(i.profile_code),
+                i.scope.group
+                  ? ctx.groups.find((g) => g.id === i.scope.group)?.name || '—'
+                  : i.account_id || i.scope.accounts
+                    ? ctx.names(Object.keys(i.effective))
+                    : msg('scope.all_accounts'),
+                i.valid_from || i.valid_to ? [i.valid_from || '…', ' – ', i.valid_to || '…'] : label('unlimited'),
+                impact(ctx, i, ctx.ids),
+                bar(
+                  button(msg('ui.edit'), () => ctx.edit('hint', i)),
+                  button(label('copy'), () => ctx.edit('hint', { ...i, id: null, active: false })),
+                  button(msg('ui.delete'), async () => {
+                    if (!confirm(String(msg('ui.delete_entry')) + ' ' + ctx.names(Object.keys(i.effective)))) return;
+                    await api('/hints/' + i.id + '?expected_version=' + i.version, { method: 'DELETE' });
+                    await ctx.reload();
+                  }),
+                ),
+              ]),
+            ),
+          )
+        : el('p', {}, label('noContext')),
+    );
+  };
+  search.oninput = render;
+  const account = select(ctx.selected.map((a) => [a.id, a.name]));
+  const profile = select(
+    ctx.profiles.map((p) => [p, profileName(p)]),
+    ctx.profile.value || ctx.selected[0].profiles[0],
+  );
+  const today = new Date();
+  const day = el('input', {
+    type: 'date',
+    value: new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
+  });
+  const output = el('div', { role: 'status' });
+  const params = () => ({ account_id: account.value, profile_code: profile.value, booking_date: day.value });
+  const check = button(label('checkContext'), async () => {
+    if (!day.value) {
+      day.reportValidity();
+      return;
+    }
+    const values = params();
+    const result = await request('context', values);
+    if (JSON.stringify(values) !== JSON.stringify(params())) return;
+    output.replaceChildren(
+      ...(result.texts.length
+        ? result.texts.map((t) => el('p', { className: 'wb-knowledge-text' }, t))
+        : [el('p', {}, label(result.available ? 'noContext' : 'disabled'))]),
+    );
+  });
+  day.required = true;
+  for (const control of [account, profile, day]) control.oninput = () => clear(output);
+  append(
+    root,
+    el('div', { className: 'wb-list-head' }, [el('h3', {}, label('knowledge')), ctx.add('hint')]),
+    el('p', {}, label('knowledgeHelp')),
+    el('section', { className: 'wb-context-check' }, [
+      el('strong', {}, label('checkHelp')),
+      bar(field('ui.account', account), field('ui.profile', profile), field('bookingDate', day), check),
+      output,
+    ]),
+    bar(
+      field('knowledge', search),
+      button(label('aiSettings'), () => configureStage(ctx, 'llm')),
+    ),
+    list,
+  );
+  render();
 }

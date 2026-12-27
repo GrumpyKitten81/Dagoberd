@@ -113,7 +113,10 @@ def test_llm_preview_sends_only_exact_redacted_payload(repository):
     transaction_id = repository.list_transactions()[0]["id"]
     service = LLMPreviewService(repository, fake, config, PrivacyConfig())
 
+    repository.add_hint("freelance", "Lease DE02120300000000202051", valid_from="2026-07-01")
+    repository.add_hint("freelance", "Previous tenant", valid_to="2026-06-30")
     preview = service.create("freelance", transaction_ids=[transaction_id])
+    assert preview["payloads"][0]["hints"] == ["Lease [IBAN]"]
     assert "DE02120300000000202051" not in str(preview["payloads"])
     assert fake.items == []
 

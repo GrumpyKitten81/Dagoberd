@@ -317,7 +317,7 @@ def build_parser() -> argparse.ArgumentParser:
     import_preview.add_argument(
         "--no-auto-classify",
         action="store_true",
-        help="Skip automatic rules, history and hints for new transactions in this import",
+        help="Skip automatic rules and history for new transactions in this import",
     )
     import_preview.add_argument("path")
     import_run = import_commands.add_parser("run")
@@ -741,7 +741,7 @@ def build_parser() -> argparse.ArgumentParser:
     rules_delete = rules_commands.add_parser("delete")
     rules_delete.add_argument("rule_id")
     rules_delete.add_argument("--version", type=int, required=True)
-    hints_config = commands.add_parser("hints", help="Manage classification hints")
+    hints_config = commands.add_parser("hints", help="Manage AI context and legacy pattern rules")
     hints_commands = hints_config.add_subparsers(dest="hints_command", required=True)
     hint = hints_commands.add_parser("add")
     hint.add_argument("profile")
@@ -750,6 +750,8 @@ def build_parser() -> argparse.ArgumentParser:
     hint.add_argument("--category")
     hint.add_argument("--priority", type=int, default=100)
     hint.add_argument("--account")
+    hint.add_argument("--valid-from")
+    hint.add_argument("--valid-to")
     hints_list = hints_commands.add_parser("list")
     hints_list.add_argument("--profile")
     hints_list.add_argument("--account")
@@ -762,6 +764,8 @@ def build_parser() -> argparse.ArgumentParser:
     hints_update.add_argument("--priority", type=int)
     hints_update.add_argument("--active", action=argparse.BooleanOptionalAction, default=None)
     hints_update.add_argument("--account")
+    hints_update.add_argument("--valid-from", default=argparse.SUPPRESS)
+    hints_update.add_argument("--valid-to", default=argparse.SUPPRESS)
     hints_delete = hints_commands.add_parser("delete")
     hints_delete.add_argument("hint_id")
     hints_delete.add_argument("--version", type=int, required=True)
@@ -1978,6 +1982,8 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             repo.add_hint(
                 args.profile,
                 args.text,
+                valid_from=args.valid_from,
+                valid_to=args.valid_to,
                 pattern=args.pattern,
                 category_code=args.category,
                 priority=args.priority,
@@ -2018,7 +2024,12 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                     category_code=args.category,
                     priority=args.priority,
                     active=args.active,
-                    account_id=args.account,
+                    **({"account_id": args.account} if args.account is not None else {}),
+                    **{
+                        k: vars(args)[k] or None
+                        for k in ("valid_from", "valid_to")
+                        if k in vars(args)
+                    },
                 )
             )
         else:

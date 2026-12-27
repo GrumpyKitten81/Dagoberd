@@ -274,7 +274,7 @@ TOOL_DEFINITIONS = (
     ),
     (
         "run_classification",
-        "Run rules, history, hints and optionally an LLM for a transaction or account scope.",
+        "Run rules, history and optionally an LLM with context for a transaction or account scope.",
         _schema(
             {
                 "transaction_id": {"type": "string"},
@@ -363,11 +363,14 @@ TOOL_DEFINITIONS = (
     ),
     (
         "add_hint",
-        "Create a user hint, optionally with a deterministic pattern.",
+        "Add AI background knowledge with optional inclusive dates. Legacy pattern/category pairs run as rules only.",
         _schema(
             {
                 "profile": {"type": "string"},
                 "text": {"type": "string"},
+                "valid_from": {"type": "string"},
+                "valid_to": {"type": "string"},
+                "account_id": {"type": "string"},
                 "pattern": {"type": "string"},
                 "category": {"type": "string"},
                 "priority": {"type": "integer"},
@@ -1596,6 +1599,9 @@ class MCPService:
                 "hint_id": repo.add_hint(
                     arguments["profile"],
                     arguments["text"],
+                    valid_from=arguments.get("valid_from"),
+                    valid_to=arguments.get("valid_to"),
+                    account_id=arguments.get("account_id"),
                     pattern=arguments.get("pattern"),
                     category_code=arguments.get("category"),
                     priority=int(arguments.get("priority", 100)),

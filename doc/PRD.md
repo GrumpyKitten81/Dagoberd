@@ -35,7 +35,7 @@ The following capabilities are implemented; this table describes product behavio
 | REQ-04 | Read-only providers are replaceable adapters. Experimental Comdirect implements OAuth2, 2FA, sessions and paging without remote writes; coverage limitations remain explicit. |
 | REQ-05 | Documents are stored locally by content hash. Heuristic extraction and amount/date/merchant/reference scores explain candidates. Automatic matching requires both a minimum score and a gap to the runner-up; ambiguous matches require review. |
 | REQ-06 | Hierarchical categories and local profiles are extensible. Rental, Spanish tax, freelance and household profiles, categories, rules and hints are available through audited CLI operations. |
-| REQ-07 | Classification uses rules, confirmed history, user hints and optional LLM in that order. Deterministic stages may apply decisions; model output remains suggested. Cloud execution requires an expiring persisted preview of the exact redacted payload, provider, model, endpoint and request configuration, bound by fingerprint. Record model, prompt and taxonomy versions. |
+| REQ-07 | Classification uses rules, confirmed history and optional LLM in that order. Free-text knowledge informs only the model and is scoped by profile, accounts and optional inclusive booking dates. Deterministic stages may apply decisions; model output remains suggested. Cloud execution requires an expiring persisted preview of the exact redacted payload, provider, model, endpoint and request configuration, bound by fingerprint. Record model, prompt and taxonomy versions. |
 | REQ-08 | Splits must sum exactly to their parent. Reports use active splits instead of the parent and never count both. |
 | REQ-09 | Local JSON/XLSX/HTML reports share transaction data and category/month/account/currency cashflow totals. Built-in profiles use generic reports; successful runs and verified artifacts are registered. |
 | REQ-09a | Every report supports one account, an explicit selection, a group or all enabled accounts. The chosen scope is visible in headers and machine-readable metadata. |
@@ -58,7 +58,7 @@ The following capabilities are implemented; this table describes product behavio
 | REQ-25 | Setup, synthetic demo, offline self-test, completion and installation-bound `agents configure/doctor` support a new user without personal data. Self-test starts a real local stdio MCP and checks portability. Missing MCP never blocks CLI operation. |
 | REQ-26 | Apache-2.0, security/privacy/support/threat documentation, public issue forms, dependency/secrets checks and SBOM/provenance workflows support the beta. Quality runs without path filters. Repository settings and Linux/macOS/Windows artifact acceptance require real verification. Security reports use public Issues. |
 | REQ-27 | A token-protected loopback GUI supplies scoped overview, incremental 200-row transaction pages, keyboard editing, documents, imports and experimental sync through the shared services. English/German/Spanish catalogs update the existing view without losing drafts, selections or filters. Incomplete financial totals remain visible. |
-| REQ-28 | Account-specific rule/history/hint/LLM stages are visible, configurable and explainable. Explain matches execution; LLM results remain suggestions. |
+| REQ-28 | Account-specific rule/history/LLM stages are visible, configurable and explainable. Explain matches execution; LLM results remain suggestions. |
 
 ## 4. Functional rules
 

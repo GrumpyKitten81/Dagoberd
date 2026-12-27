@@ -83,24 +83,35 @@ def catalogue(db: sqlite3.Connection, matrix: dict) -> list[dict]:
             ids = groups.get(scope["group"], []) if "group" in scope else scope.get("accounts")
             if row["account_id"]:
                 ids = [row["account_id"]]
+            legacy = kind == "hint" and bool(row["pattern"])
+            item_kind = "rule" if legacy else kind
             effective = {}
             for account in matrix["accounts"]:
                 if ids is not None and account["id"] not in ids:
                     continue
                 profile = row["profile_code"]
                 category = row["category_code"]
-                stage = "llm" if kind == "hint" and not (category and row["pattern"]) else kind
+                stage = "llm" if item_kind == "hint" else item_kind
                 reason = "active"
                 if not account["enabled"] or not row["active"]:
                     reason = "inactive"
                 elif profile not in account["profiles"]:
                     reason = "profile"
-                elif not account["stages"][stage] or not account["stages"][kind]:
+                elif not account["stages"][stage] or not account["stages"][item_kind]:
                     reason = "disabled"
                 elif category and category not in account["allowed"][profile]:
                     reason = "blocked"
                 effective[account["id"]] = reason
-            items.append({**dict(row), "kind": kind, "scope": scope, "effective": effective})
+            item = {
+                **dict(row),
+                "kind": item_kind,
+                "legacy": legacy,
+                "scope": scope,
+                "effective": effective,
+            }
+            if legacy:
+                item["name"] = row["text"]
+            items.append(item)
     return items
 
 

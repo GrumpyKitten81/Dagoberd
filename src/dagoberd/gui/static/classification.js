@@ -40,12 +40,18 @@ function editItem(item, kind, activeProfiles, ctx) {
       ),
     ),
   );
-  const textKey = kind === 'rule' ? 'name' : 'text';
-  const text = el('input', {
-    value: item?.[textKey] || '',
-    placeholder: kind === 'rule' ? msg('ui.name') : msg('ui.text'),
-  });
-  const pattern = ruleFilter(item?.pattern, kind === 'hint');
+  const knowledge = kind === 'hint';
+  const resource = item?.legacy ? 'hint' : kind;
+  const textKey = resource === 'rule' ? 'name' : 'text';
+  const start = el('input', { type: 'date', value: item?.valid_from || '' });
+  const end = el('input', { type: 'date', value: item?.valid_to || '' });
+  const text = knowledge
+    ? el('textarea', { rows: 6, value: item?.text || '', placeholder: msg('wb.example') })
+    : el('input', {
+        value: item?.[textKey] || '',
+        placeholder: msg('ui.name'),
+      });
+  const pattern = knowledge ? null : ruleFilter(item?.pattern, !!item?.legacy);
   const categorySlot = el('span');
   let category;
   if (item?.id) profile.disabled = true;
@@ -97,13 +103,13 @@ function editItem(item, kind, activeProfiles, ctx) {
       title: msg('ui.category'),
       rows: categories({ [code]: state.metadata.profiles[code] || [] }, false),
       current: selected || '',
-      clearable: kind === 'hint',
-      placeholder: kind === 'hint' ? msg('ui.llm_prompt_only') : msg('ui.select_category'),
+      clearable: false,
+      placeholder: msg('ui.select_category'),
     });
     categorySlot.replaceChildren(category);
   };
-  profile.addEventListener('change', () => refillCategories());
-  refillCategories();
+  profile.addEventListener('change', () => !knowledge && refillCategories());
+  if (!knowledge) refillCategories();
   const testResult = el('p', { role: 'status' });
   const editorButton = (label, operation) =>
     actionButton(label, async () => {
@@ -115,64 +121,80 @@ function editItem(item, kind, activeProfiles, ctx) {
     });
   const form = el('div', { className: 'toolbar' }, [
     el('label', {}, [msg('ui.profile'), profile]),
-    el('label', {}, [kind === 'rule' ? msg('ui.name') : msg('ui.text'), text]),
-    el('label', {}, [msg('ui.category'), categorySlot]),
-    el('label', {}, [msg('ui.rank'), priority]),
+    knowledge ? el('label', {}, [msg('wb.validFrom'), start]) : el('label', {}, [msg('ui.name'), text]),
+    knowledge ? el('label', {}, [msg('wb.validTo'), end]) : el('label', {}, [msg('ui.category'), categorySlot]),
+    !knowledge && el('label', {}, [msg('ui.rank'), priority]),
     el('label', {}, [active, msg('ui.active')]),
   ]);
   const node = dialog(
     item?.id
-      ? msg('classification.edit_item', { kind: statusLabel(kind) })
-      : msg('classification.create_item', { kind: statusLabel(kind) }),
-    el('div', {}, [scope, form, pattern, testResult]),
+      ? msg('classification.edit_item', { kind: knowledge ? msg('wb.knowledge') : statusLabel(kind) })
+      : msg('classification.create_item', { kind: knowledge ? msg('wb.knowledge') : statusLabel(kind) }),
+    el('div', {}, [
+      scope,
+      form,
+      knowledge
+        ? el('label', { className: 'wb-knowledge-editor' }, [
+            msg('wb.knowledgeHelp'),
+            text,
+            el('small', {}, msg('wb.contextLimit', { limit: ctx.context_limit })),
+          ])
+        : pattern,
+      testResult,
+    ]),
     [
-      editorButton(msg('ui.test_pattern'), async () => {
-        const expression = pattern.pattern();
-        if (!expression) throw new Error(msg('rule.empty'));
-        const tested = JSON.stringify([profile.value, ids(), expression]);
-        if (!ids().length) throw new Error(msg('wb.choose'));
-        const results = await Promise.all(
-          ids().map((account_id) =>
-            api('/classification/rules/test', {
-              method: 'POST',
-              body: JSON.stringify({
-                pattern: expression,
-                hint: kind === 'hint',
-                profile_code: profile.value,
-                account_id,
+      !knowledge &&
+        editorButton(msg('ui.test_pattern'), async () => {
+          const expression = pattern.pattern();
+          if (!expression) throw new Error(msg('rule.empty'));
+          const tested = JSON.stringify([profile.value, ids(), expression]);
+          if (!ids().length) throw new Error(msg('wb.choose'));
+          const results = await Promise.all(
+            ids().map((account_id) =>
+              api('/classification/rules/test', {
+                method: 'POST',
+                body: JSON.stringify({
+                  pattern: expression,
+                  hint: !!item?.legacy,
+                  profile_code: profile.value,
+                  account_id,
+                }),
               }),
-            }),
-          ),
-        );
-        const result =
-          results.length === 1
-            ? results[0]
-            : {
-                match_count: results.reduce((n, r) => n + r.match_count, 0),
-                examined: results.reduce((n, r) => n + r.examined, 0),
-                matches: results.flatMap((r) => r.matches),
-              };
-        const examples = result.matches
-          .slice(0, 3)
-          .map((row) => row.purpose)
-          .join(' · ');
-        const summary = msg('ui.matches_out_of', { count: result.match_count, total: result.examined, examples });
-        append(clear(testResult), summary);
-        const learned = state.metadata.profiles[profile.value]?.find((entry) => entry.code === result.learned_category);
-        if (learned && tested === JSON.stringify([profile.value, ids(), pattern.pattern()])) {
-          append(
-            testResult,
-            actionButton(
-              msg('rule.learn', {
-                count: result.confirmed_count,
-                category: builtinLabel(learned.code, learned.name),
-              }),
-              () => refillCategories(learned.code),
             ),
           );
-        }
-      }),
+          const result =
+            results.length === 1
+              ? results[0]
+              : {
+                  match_count: results.reduce((n, r) => n + r.match_count, 0),
+                  examined: results.reduce((n, r) => n + r.examined, 0),
+                  matches: results.flatMap((r) => r.matches),
+                };
+          const examples = result.matches
+            .slice(0, 3)
+            .map((row) => row.purpose)
+            .join(' · ');
+          const summary = msg('ui.matches_out_of', { count: result.match_count, total: result.examined, examples });
+          append(clear(testResult), summary);
+          const learned = state.metadata.profiles[profile.value]?.find(
+            (entry) => entry.code === result.learned_category,
+          );
+          if (learned && tested === JSON.stringify([profile.value, ids(), pattern.pattern()])) {
+            append(
+              testResult,
+              actionButton(
+                msg('rule.learn', {
+                  count: result.confirmed_count,
+                  category: builtinLabel(learned.code, learned.name),
+                }),
+                () => refillCategories(learned.code),
+              ),
+            );
+          }
+        }),
       editorButton(msg('ui.save'), async () => {
+        if (knowledge && (!text.value.trim() || (start.value && end.value && start.value > end.value)))
+          throw new Error(msg('wb.invalidContext'));
         if (kind === 'rule' && !category.value) throw new Error(msg('ui.select_category'));
         if (!ids().length) throw new Error(msg('wb.choose'));
         const outside = [...new Set([...Object.keys(item?.effective || {}), ...ids()])].filter(
@@ -181,11 +203,11 @@ function editItem(item, kind, activeProfiles, ctx) {
         if (outside.length && !confirm(String(msg('wb.outside')) + ' ' + ctx.names(outside))) return;
         const single = mode.value === 'list' && ids().length === 1;
         const payload = {
-          profile_code: profile.value,
+          ...(!item?.id ? { profile_code: profile.value } : {}),
           [textKey]: text.value.trim(),
-          pattern: pattern.pattern(),
-          category_code: category.value || null,
-          priority: Number(priority.value),
+          ...(knowledge
+            ? { valid_from: start.value || null, valid_to: end.value || null }
+            : { pattern: pattern.pattern(), category_code: category.value || null, priority: Number(priority.value) }),
           active: active.checked,
           account_id: single ? ids()[0] : null,
           scope:
@@ -193,17 +215,17 @@ function editItem(item, kind, activeProfiles, ctx) {
         };
         if (item?.id) {
           payload.expected_version = item.version;
-          await api(`/${kind}s/${item.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+          await api(`/${resource}s/${item.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
         } else {
-          await api(`/${kind}s`, { method: 'POST', body: JSON.stringify(payload) });
+          await api(`/${resource}s`, { method: 'POST', body: JSON.stringify(payload) });
         }
         node.close();
-        await ctx.reload('catalogue');
+        await ctx.reload(knowledge ? 'knowledge' : 'catalogue');
       }),
     ],
   );
   node.classList.add('rule-dialog');
-  for (const control of [profile, scope, pattern]) {
+  for (const control of [profile, scope, pattern || text]) {
     control.addEventListener('input', () => clear(testResult));
     control.addEventListener('change', () => clear(testResult));
     control.addEventListener('click', (event) => {
@@ -270,18 +292,31 @@ function showPreview(preview) {
         {},
         msg('ui.expires', { expires: date(preview.expires_at, { dateStyle: 'medium', timeStyle: 'short' }) }),
       ),
+      el('details', {}, [
+        el('summary', {}, msg('wb.sentContext')),
+        ...preview.payloads.map((row) =>
+          el('article', {}, [
+            el('strong', {}, [row.booking_date, ' · ', row.profile, ' · ', row.transaction_id]),
+            el('pre', {}, row.hints?.join('\n\n') || msg('wb.noContext')),
+          ]),
+        ),
+      ]),
       configuration,
       payloads,
     ]),
     [
-      actionButton(msg('ui.run'), async () => {
-        await api(`/classification/llm/${preview.preview_id}/run`, {
-          method: 'POST',
-          body: JSON.stringify({ fingerprint: preview.fingerprint }),
-        });
-        node.close();
-        await renderClassification(document.querySelector('#app'));
-      }),
+      actionButton(
+        msg('ui.run'),
+        async () => {
+          await api(`/classification/llm/${preview.preview_id}/run`, {
+            method: 'POST',
+            body: JSON.stringify({ fingerprint: preview.fingerprint }),
+          });
+          node.close();
+          await renderClassification(document.querySelector('#app'));
+        },
+        { disabled: !preview.payloads.length },
+      ),
     ],
   );
 }

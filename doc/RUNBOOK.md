@@ -360,7 +360,7 @@ poetry run dagoberd documents unmatch <match-id> --version <version>
 
 ## 6. Classification and splits
 
-New file imports, Comdirect sync and manual entry apply rules, confirmed history and patterned hints in that order. Existing rows, duplicates and explicitly categorized entries are skipped. The automatic path runs locally inside the booking transaction without model calls. The optional model remains a separate action. Active profiles, account category restrictions and stage switches apply. An empty profile selection allows all profiles.
+New file imports, Comdirect sync and manual entry apply rules followed by confirmed history. Existing rows, duplicates and explicitly categorized entries are skipped. The automatic path runs locally inside the booking transaction without model calls. The optional model remains a separate action. Active profiles, account category restrictions and stage switches apply. An empty profile selection allows all profiles.
 
 File imports enable automatic classification by default. Clear the checkbox before preview, use `import preview --no-auto-classify`, or pass `auto_classify: false` to the preview API or MCP tool. The stored preview controls execution. Older previews without this setting keep the previous behavior. The result counts automatic assignments across profiles separately from import annotations.
 
@@ -370,7 +370,9 @@ The Classification overview uses the account selection in the header. Each row s
 
 Simulation evaluates active booked and pending transactions per enabled profile, without saving changes or calling a model. Select individual classifiers, stages or the full chain. Compare existing assignments explicitly to include them. Rows show the chosen result alongside the full chain. Select conflicting results, overrides and manual corrections individually. Selection persists across filters and pages. Preview binds up to 500 choices to the simulation. Confirmation within 30 minutes rechecks the input and writes the batch atomically. Changed inputs require another simulation. The run log shows confirmed batches for the selected accounts and profile. AI candidates use separate redacted previews and produce suggestions requiring review.
 
-In Classification, combine conditions with AND or OR and negate conditions or groups with NOT. Test an account-scoped filter to offer a category when at least two confirmed matches in the tested sample agree and none conflict. Saving the rule affects subsequent bookings. Legacy rule regexes search the purpose. Hint regexes search purpose, counterparty and reference.
+In Classification, combine conditions with AND or OR and negate conditions or groups with NOT. Test an account-scoped filter to offer a category when at least two confirmed matches in the tested sample agree and none conflict. Saving the rule affects subsequent bookings. Legacy rule regexes search the purpose. Legacy patterned hints now run as rules before history, keeping their original search across purpose, counterparty and reference. They follow the rule switch and rank. Ordinary rules win ties. Their text stays out of AI requests.
+
+Use Classification → AI context for free text. Select accounts, a profile and optional inclusive booking dates. Check context locally to see the privacy-filtered text for one account, profile and date. The AI settings control profile context separately from the account-wide instruction. The AI request preview shows the actual context per transaction. Review it before approval. Context does not create assignments or tenant records.
 
 The CLI and API accept a structured filter in the existing pattern field. Text operators are `eq`, `contains` and `wildcard` (whole field, `*` and `?`, case-insensitive). Amounts use signed major units and `eq`, `lt` or `gt`. For example, test a debit filter without writing any categories.
 
@@ -393,7 +395,7 @@ Splits use `splits create|replace|revert`, require the parent version and must s
 
 ```bash
 poetry run dagoberd rules add rental "Rent" "(?i)miete|alquiler" income.rent --priority 10
-poetry run dagoberd hints add freelance "ACME is business-related" --pattern "(?i)ACME" --category expense.business
+poetry run dagoberd hints add rental "Tenant A rents unit B" --account ACCOUNT_ID --valid-from 2026-01-01 --valid-to 2026-12-31
 poetry run dagoberd profiles create custom "Custom profile"
 poetry run dagoberd classifications set <transaction-id> freelance expense.business --version <version>
 poetry run dagoberd classifications apply-rules <transaction-id> freelance
@@ -689,7 +691,7 @@ Record date, version/commit, OS and sanitized result per applicable item. Never 
 - [ ] **Secrets/model:** Masked config/keyring, deliberately selected endpoints and deterministic operation with LLM disabled.
 - [ ] **Preferred intake:** Controlled CSV/XLS/XLSX preview/run, mapping/scope/totals/errors and duplicate-free repetition. CAMT/WISO mappings where applicable; malicious/oversized inputs rejected.
 - [ ] **Experimental Comdirect, if enabled:** Narrow known account/period, local CLI/GUI authentication, repeatability, statuses, snapshots and sanitized diagnosis/recovery. Record actual/missing coverage; savings/Visa completeness and other bank APIs are not promised. File-import acceptance does not depend on complete live API coverage.
-- [ ] **Documents/classification:** Non-sensitive candidates, versioned accept/reject/unmatch, rules/history/hints, model previews/fingerprint rejection, suggestion review and exact splits without double counting.
+- [ ] **Documents/classification:** Non-sensitive candidates, versioned accept/reject/unmatch, rules/history and AI context, model previews/fingerprint rejection, suggestion review and exact splits without double counting.
 - [ ] **Reports/delivery:** Matching scoped JSON/XLSX/HTML and generic profiles. Optional controlled SMTP test: changed artifacts rejected and idempotent repetition sends once.
 - [ ] **Organization:** Manual entries, transitions/relations/reconciliation differences, tags/dimensions/merchants/search/inbox and atomic abort on changed bulk targets.
 - [ ] **Analyses/portability:** Fixed/relative analyses, rate provenance, null incomplete totals and stale balances. Verify exports/backups. Restore/recovery and deletion checks only on synthetic separate workspaces.

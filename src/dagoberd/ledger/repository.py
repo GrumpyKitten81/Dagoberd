@@ -3817,11 +3817,27 @@ class LedgerRepository:
             )
             return len(updates)
 
+    @staticmethod
+    def _knowledge_dates(
+        text: str, pattern: str | None, start: object, end: object
+    ) -> tuple[str | None, str | None]:
+        if not text.strip():
+            raise ValueError("Text is required")
+        if pattern is not None and (not pattern.strip() or start is not None or end is not None):
+            raise ValueError("Validity dates apply only to AI context")
+        lower = date.fromisoformat(str(start)).isoformat() if start is not None else None
+        upper = date.fromisoformat(str(end)).isoformat() if end is not None else None
+        if lower and upper and lower > upper:
+            raise ValueError("Invalid context date range")
+        return lower, upper
+
     def add_hint(
         self,
         profile_code: str,
         text: str,
         *,
+        valid_from: str | None = None,
+        valid_to: str | None = None,
         pattern: str | None = None,
         category_code: str | None = None,
         priority: int = 100,
@@ -3829,6 +3845,7 @@ class LedgerRepository:
         active: bool = True,
         scope: dict | None = None,
     ) -> str:
+        valid_from, valid_to = self._knowledge_dates(text, pattern, valid_from, valid_to)
         if bool(pattern) != bool(category_code):
             raise ValueError("Deterministic hints require both pattern and category")
         if pattern:
@@ -3856,8 +3873,8 @@ class LedgerRepository:
                 raise KeyError(f"Unknown account {account_id}")
             connection.execute(
                 """INSERT INTO ledger_hints(
-                       id, profile_id, text, pattern, category_id, priority, account_id, active, scope_json
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       id, profile_id, text, pattern, category_id, priority, account_id, active, scope_json,valid_from,valid_to
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,?,?)""",
                 (
                     identifier,
                     profile["id"],
@@ -3868,6 +3885,8 @@ class LedgerRepository:
                     account_id,
                     int(active),
                     scope_json,
+                    valid_from,
+                    valid_to,
                 ),
             )
             self._audit(
@@ -3882,6 +3901,8 @@ class LedgerRepository:
                     "category": category_code,
                     "account_id": account_id,
                     "scope": scope,
+                    "valid_from": valid_from,
+                    "valid_to": valid_to,
                 },
             )
         return identifier
@@ -3917,6 +3938,8 @@ class LedgerRepository:
         *,
         expected_version: int,
         text: str | None = None,
+        valid_from: object = _UNSET,
+        valid_to: object = _UNSET,
         pattern: str | None = None,
         category_code: str | None = None,
         priority: int | None = None,
@@ -3936,6 +3959,14 @@ class LedgerRepository:
                 raise VersionConflictError("The hint has changed; reload it before writing.")
             next_pattern = pattern if pattern is not None else hint["pattern"]
             next_category = category_code if category_code is not None else hint["category_code"]
+            if bool(next_pattern) != bool(hint["pattern"]):
+                raise ValueError("Create a separate rule or context entry")
+            start, end = self._knowledge_dates(
+                text if text is not None else hint["text"],
+                next_pattern,
+                hint["valid_from"] if valid_from is _UNSET else valid_from,
+                hint["valid_to"] if valid_to is _UNSET else valid_to,
+            )
             if bool(next_pattern) != bool(next_category):
                 raise ValueError("Deterministic hints require both pattern and category")
             category_id = None
@@ -3970,6 +4001,8 @@ class LedgerRepository:
                 int(active) if active is not None else hint["active"],
                 next_account_id,
                 next_scope,
+                start,
+                end,
             )
             if values == (
                 hint["text"],
@@ -3979,10 +4012,12 @@ class LedgerRepository:
                 hint["active"],
                 hint["account_id"],
                 hint["scope_json"],
+                hint["valid_from"],
+                hint["valid_to"],
             ):
                 return {**dict(hint), "changed": False}
             connection.execute(
-                """UPDATE ledger_hints SET text=?, pattern=?, category_id=?, priority=?, active=?, account_id=?, scope_json=?, version=version+1 WHERE id=?""",
+                """UPDATE ledger_hints SET text=?, pattern=?, category_id=?, priority=?, active=?, account_id=?, scope_json=?,valid_from=?,valid_to=?, version=version+1 WHERE id=?""",
                 (*values, hint_id),
             )
             result = {
@@ -3995,6 +4030,8 @@ class LedgerRepository:
                 "active": values[4],
                 "account_id": values[5],
                 "scope_json": values[6],
+                "valid_from": start,
+                "valid_to": end,
                 "version": expected_version + 1,
                 "changed": True,
             }

@@ -120,7 +120,7 @@ def test_hint_priority_and_split_revert(tmp_path):
     result = ClassificationService(repository).classify(transaction["id"], "freelance")
     assert result is not None
     applied = repository.list_classifications(status="applied")[0]
-    assert applied["source"] == "hint"
+    assert applied["source"] == "rule"
 
     current = repository.list_transactions()[0]
     repository.split_transaction(

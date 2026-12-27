@@ -27,21 +27,18 @@ class Pipeline:
     ):
         self.stages = PipelineConfig._stages(connection, account)
         self.targets = allowed_categories(connection, account, profile)
-        self.rules = pattern_matches(connection, account, profile, "rule")
+        self.rules = pattern_matches(connection, account, profile)
         self.history = (
             history_matcher(connection, account, profile, excluded, explain=explain)
             if self.stages["history"]
             else None
         )
-        self.hints = pattern_matches(connection, account, profile, "hint")
 
     def hits(self, entry: dict) -> Iterator[StageResult]:
         if self.stages["rule"]:
             yield from self.rules(entry)
         if self.history and (hit := self.history(entry)):
             yield hit
-        if self.stages["hint"]:
-            yield from self.hints(entry)
 
 
 def classify_new(

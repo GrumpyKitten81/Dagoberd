@@ -415,3 +415,31 @@ def test_builtin_edits_survive_reopening(ledger: LedgerRepository) -> None:
     ledger.update_rule(rule["id"], expected_version=rule["version"], name="Custom")
     install_builtin_profiles(ledger)
     assert "Software" not in {r["name"] for r in ledger.list_rules()}
+
+
+def test_context_is_dated_scoped_and_never_a_rule(ledger: LedgerRepository) -> None:
+    tx = booking(ledger, "lease", "Unit B")
+    account = tx["account_id"]
+    other = booking(ledger, "other", "Unit B", account="B")
+    service = ClassificationService(ledger)
+    key = ledger.add_hint(
+        "household", "Unit B", account_id=account, valid_from="2026-01-01", valid_to="2026-01-01"
+    )
+    ledger.add_hint("household", "Old", valid_to="2025-12-31")
+    ledger.add_hint("household", "Later", valid_from="2026-01-02")
+    ledger.add_hint("household", "Off", active=False)
+    ledger.add_hint("rental", "Different profile")
+    assert service.classify_deterministic(tx["id"], "household") is None
+    ledger.add_hint("household", "Legacy pattern", pattern="Unit B", category_code="expense.food")
+    assert service.build_llm_input(tx["id"], "household").hints == ("Unit B",)
+    assert service.build_llm_input(other["id"], "household").hints == ()
+    assert service.context_for("household", account, "2026-01-02") == ["Later"]
+    with pytest.raises(ValueError):
+        ledger.update_hint(key, expected_version=1, valid_from="2026-02-01")
+    ledger.update_hint(key, expected_version=1, valid_to=None)
+    assert "Unit B" in service.context_for("household", account, "2026-02-01")
+    PipelineConfig(ledger).set_stage(account, "hint", False)
+    assert service.build_llm_input(tx["id"], "household").hints == ()
+    assert service.find_rule(tx, "household").stage == "rule"
+    PipelineConfig(ledger).set_account_profiles(account, ["rental"])
+    assert service.build_llm_input(tx["id"], "household") is None

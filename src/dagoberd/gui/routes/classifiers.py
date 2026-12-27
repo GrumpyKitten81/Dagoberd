@@ -1,6 +1,7 @@
 """GUI endpoints for the classification workbench."""
 
 import json
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -9,6 +10,7 @@ from pydantic import BaseModel
 
 from dagoberd.contracts import GUI_CONTRACT_VERSION, success
 from dagoberd.gui.context import GuiContext
+from dagoberd.ledger.classification import ClassificationService
 from dagoberd.ledger.classification_matches import history_matcher
 from dagoberd.ledger.classifier_scope import settings
 from dagoberd.services.classifier_simulation import Approval, Simulation, Spec
@@ -33,8 +35,28 @@ def matrix(request: Request) -> dict:
     with service.repo.database.connect() as db:
         db.execute("BEGIN")
         result = overview(db, service.imports)
+        result["context_limit"] = request.app.state.context.loaded.config.privacy.max_text_length
         result["items"] = catalogue(db, result)
         return success(result, contract_version=GUI_CONTRACT_VERSION)
+
+
+class ContextCheck(BaseModel):
+    account_id: str
+    profile_code: str
+    booking_date: date
+
+
+@router.post("/context")
+def check_context(request: Request, payload: ContextCheck) -> dict:
+    context: GuiContext = request.app.state.context
+    service = ClassificationService(context.repository(), privacy=context.loaded.config.privacy)
+    texts = service.context_for(
+        payload.profile_code, payload.account_id, payload.booking_date.isoformat()
+    )
+    return success(
+        {"available": texts is not None, "texts": texts or []},
+        contract_version=GUI_CONTRACT_VERSION,
+    )
 
 
 @router.get("/classifiers")

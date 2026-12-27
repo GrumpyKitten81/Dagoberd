@@ -7,7 +7,7 @@ Dagoberd `0.3.0b1` is operated by a user-started coding agent through the reposi
 | Component | Responsibility |
 | --- | --- |
 | Calling agent | Understand the user request, load the skill, choose scope, invoke tools, explain results and optionally research with its own tools. Model/login settings belong outside Dagoberd. |
-| Dagoberd | Manage transactions, apply rules/history/hints, create previews, check versions and audit changes. |
+| Dagoberd | Manage transactions, apply rules/history, create previews, check versions and audit changes. |
 | Optional classifier | Evaluate prepared redacted transactions against allowed categories. Endpoint/model/secret are configured separately. |
 | Review | Explicitly accept/reject suggestions with current transaction versions; confidence alone never applies a model suggestion. |
 
@@ -19,7 +19,7 @@ Repository coding standards live under [`.agents/guidance/`](../.agents/guidance
 
 Load the [skill](../.agents/skills/dagoberd/SKILL.md), check configuration/scope and act on explicit user instructions. Secrets and PIN/TAN remain local: terminal entry for the CLI or the token-protected local browser GUI, never agent tool arguments. File import is preferred; Comdirect is experimental and incomplete. In a checkout prefix commands with `poetry run`; global `--config <file>` precedes the command.
 
-1. `classifications deterministic <transaction-id> <profile>` checks rules, confirmed history and patterned hints without calling a model.
+1. `classifications deterministic <transaction-id> <profile>` checks rules (including legacy patterned hints) and confirmed history without calling a model.
 2. `classifications preview <profile> --transaction <transaction-id>` persists redacted inputs, endpoint/model/configuration, fingerprint and expiry.
 3. Show the preview and obtain applicable authorization. Creating the preview stores request metadata and redacted payloads. It leaves deterministic classifications unchanged.
 4. `classifications run <profile> --preview <preview-id> --fingerprint <sha256>` calls the separately configured classifier. Valid responses initially remain `suggested`.
@@ -76,7 +76,7 @@ Store the key locally with `config set-secret llm.api-key`. `llm show` displays 
 
 `dagoberd-llm-preview-v2` binds profile, redacted payloads, transaction versions and a non-secret configuration snapshot. It includes endpoint/request parameters, privacy settings, prompt version and secret reference names, never secret values. Changes require a new preview; normal expiry is 30 minutes. Upgrade invalidates legacy unbound open previews and preserves history/audit. Failed/partially processed runs are not automatically resent; existing suggestions remain reviewable.
 
-Requests contain date/amount/currency, redacted purpose/counterparty/reference, profile, allowed categories, hints, taxonomy and prompt/model parameters, never documents or bank secrets. A complete JSON object or complete JSON code block is required:
+Requests contain date/amount/currency, redacted purpose/counterparty/reference, profile, allowed categories, filtered context (the hints array contains the account instruction and matching profile knowledge), taxonomy and prompt/model parameters, never documents or bank secrets. A complete JSON object or complete JSON code block is required:
 
 ```json
 {"category": "expense.business", "confidence": 0.7, "rationale": "A justified suggestion"}

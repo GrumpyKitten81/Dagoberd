@@ -85,7 +85,6 @@ class ClassificationService:
         for stage, finder in (
             ("rule", self.find_rule),
             ("history", self.find_history),
-            ("hint", self.find_hint),
         ):
             if not self.stage_enabled_for_account(transaction["account_id"], stage):
                 continue
@@ -103,11 +102,9 @@ class ClassificationService:
                 )
         return None
 
-    def _find_pattern(
-        self, transaction: Mapping[str, Any], profile_code: str, stage: str
-    ) -> StageResult | None:
+    def find_rule(self, transaction: Mapping[str, Any], profile_code: str) -> StageResult | None:
         with self.repository.database.connect() as connection:
-            matcher = pattern_matcher(connection, transaction["account_id"], profile_code, stage)
+            matcher = pattern_matcher(connection, transaction["account_id"], profile_code)
             if transaction.get("merchant_id"):
                 merchant = connection.execute(
                     "SELECT canonical_name FROM ledger_merchants WHERE id=?",
@@ -115,9 +112,6 @@ class ClassificationService:
                 ).fetchone()
                 transaction = {**transaction, "merchant": merchant[0] if merchant else None}
             return matcher(transaction)
-
-    def find_rule(self, transaction: Mapping[str, Any], profile_code: str) -> StageResult | None:
-        return self._find_pattern(transaction, profile_code, "rule")
 
     def find_history(self, transaction: Mapping[str, Any], profile_code: str) -> StageResult | None:
         with self.repository.database.connect() as connection:
@@ -131,9 +125,6 @@ class ClassificationService:
                 return match
             return None
 
-    def find_hint(self, transaction: Mapping[str, Any], profile_code: str) -> StageResult | None:
-        return self._find_pattern(transaction, profile_code, "hint")
-
     def explain(self, transaction_id: str, profile_code: str) -> list[dict[str, Any]]:
         transaction = self._transaction(transaction_id)
         if not self.profile_available(transaction["account_id"], profile_code):
@@ -144,7 +135,7 @@ class ClassificationService:
                     "status": "profile_inactive",
                     "active_profiles": [profile["code"] for profile in profiles],
                 }
-                for stage in ("rule", "history", "hint", "llm")
+                for stage in ("rule", "history", "llm")
             ]
         stages = self.pipeline.stages(transaction["account_id"])
         result: list[dict[str, Any]] = []
@@ -152,7 +143,6 @@ class ClassificationService:
         for stage, finder in (
             ("rule", self.find_rule),
             ("history", self.find_history),
-            ("hint", self.find_hint),
         ):
             if not stages[stage]:
                 result.append({"stage": stage, "status": "disabled"})
@@ -233,6 +223,11 @@ class ClassificationService:
             categories = [code for code in categories if code in allowed]
         if not categories:
             return None
+        context = self.context_for(
+            profile_code, transaction["account_id"], transaction["booking_date"]
+        )
+        if context is None:
+            return None
         return LLMClassificationInput(
             transaction_id=transaction_id,
             booking_date=transaction["booking_date"],
@@ -243,7 +238,7 @@ class ClassificationService:
             reference=redact_text(transaction["reference"], self.privacy),
             profile=profile_code,
             allowed_categories=tuple(categories),
-            hints=tuple(self._hints(profile_code, transaction["account_id"])),
+            hints=tuple(context),
             taxonomy_version=taxonomy_version,
         )
 
@@ -289,18 +284,39 @@ class ClassificationService:
         profiles = self.pipeline.account_profiles(account_id)
         return not profiles or any(profile["code"] == profile_code for profile in profiles)
 
-    def _hints(self, profile_code: str, account_id: str) -> list[str]:
+    def context_for(
+        self, profile_code: str, account_id: str, booking_date: str
+    ) -> list[str] | None:
+        """Return the redacted model context, or None when this scope cannot use AI."""
         with self.repository.database.connect() as connection:
+            connection.execute("BEGIN")
+            account = connection.execute(
+                "SELECT enabled FROM ledger_accounts WHERE id=?", (account_id,)
+            ).fetchone()
+            stages = PipelineConfig._stages(connection, account_id)
+            profiles = PipelineConfig._account_profiles(connection, account_id)
+            if (
+                not account
+                or not account[0]
+                or not stages["llm"]
+                or (profiles and not any(p["code"] == profile_code for p in profiles))
+                or not allowed_categories(connection, account_id, profile_code)
+            ):
+                return None
             instruction = settings(connection, account_id).instruction
-            if not self.stage_enabled_for_account(account_id, "hint"):
-                return [redact_text(instruction, self.privacy) or ""] if instruction else []
-            return ([redact_text(instruction, self.privacy) or ""] if instruction else []) + [
+            texts = [redact_text(instruction, self.privacy) or ""] if instruction else []
+            if not stages["hint"]:
+                return texts
+            return texts + [
                 redact_text(row["text"], self.privacy) or ""
                 for row in connection.execute(
                     f"""SELECT h.text FROM ledger_hints h JOIN ledger_profiles p ON p.id=h.profile_id
                    WHERE p.code=? AND h.active=1 AND {scope_condition("h")}
+                   AND h.pattern IS NULL AND h.category_id IS NULL
+                   AND (h.valid_from IS NULL OR h.valid_from<=?)
+                   AND (h.valid_to IS NULL OR h.valid_to>=?)
                    ORDER BY h.priority, h.created_at, h.id""",
-                    (profile_code, account_id),
+                    (profile_code, account_id, booking_date, booking_date),
                 )
             ]
 

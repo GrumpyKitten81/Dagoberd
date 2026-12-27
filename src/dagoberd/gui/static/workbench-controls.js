@@ -2,7 +2,7 @@ import { el, notify } from './dom.js';
 import { msg } from './i18n.js';
 import { api } from './store.js';
 
-export const stages = ['import', 'rule', 'history', 'hint', 'llm'];
+export const stages = ['import', 'rule', 'history', 'llm'];
 export const label = (key) => msg(key.includes('.') ? key : 'wb.' + key);
 export const bar = (...children) => el('div', { className: 'toolbar' }, children);
 export const field = (key, control) => el('label', {}, [label(key), ' ', control]);

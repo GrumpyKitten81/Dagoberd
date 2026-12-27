@@ -972,3 +972,9 @@ embed.preview {
   .wb-stage-head, .wb-stage-body { padding: .65rem; }
   .wb-filter-row .wb-filters { min-width: 0; }
 }
+
+.wb-knowledge-editor { display: grid; gap: .6rem; margin-block: 1rem; }
+.wb-knowledge-editor textarea { width: 100%; resize: vertical; }
+.wb-knowledge-text { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 65ch; }
+.wb-context-check { border-left: .22rem solid var(--accent); background: var(--surface); padding: .8rem 1rem; margin-block: 1rem; }
+.wb-context-check .toolbar { margin-top: .6rem; }

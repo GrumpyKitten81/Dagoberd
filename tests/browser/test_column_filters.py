@@ -578,18 +578,17 @@ def test_classifier_stages_and_scoped_settings(page_for_sort: Page, sort_workspa
     page.goto(f"{base}?account={account}&tab=classification")
     page.get_by_role("tab", name="Classifiers").click()
     sections = page.locator(".wb-section")
-    expect(sections).to_have_count(5)
+    expect(sections).to_have_count(4)
     assert sections.evaluate_all("nodes => nodes.map(n => n.dataset.stage)") == [
         "import",
         "rule",
         "history",
-        "hint",
         "llm",
     ]
     expect(sections.nth(1).locator("table")).to_be_visible()
     expect(sections.nth(2).locator(".wb-stage-body")).to_be_hidden()
     page.get_by_role("button", name="Expand all").click()
-    expect(page.locator(".wb-stage-body:visible")).to_have_count(5)
+    expect(page.locator(".wb-stage-body:visible")).to_have_count(4)
     sections.nth(2).get_by_role("button", name="Stage settings").click()
     editor = page.get_by_role("dialog")
     expect(editor.get_by_label("Minimum examples", exact=False)).to_be_visible()
@@ -605,3 +604,32 @@ def test_classifier_stages_and_scoped_settings(page_for_sort: Page, sort_workspa
     expect(sections.nth(2).locator(".wb-stage-body")).to_be_visible()
     page.get_by_role("button", name="Collapse all").click()
     expect(page.locator(".wb-stage-body:visible")).to_have_count(0)
+
+
+def test_ai_knowledge_preview(page_for_sort: Page, sort_workspace) -> None:
+    page = page_for_sort
+    base, account = sort_workspace
+    page.set_default_timeout(5000)
+    page.goto(f"{base}?account={account}&tab=classification")
+    page.get_by_role("tab", name="AI context").click()
+    page.get_by_role("button", name="+ AI context").click()
+    editor = page.get_by_role("dialog")
+    expect(editor.locator(".pick-trigger")).to_have_count(0)
+    editor.locator(".toolbar select").first.select_option("household")
+    editor.locator("textarea").fill("Synthetic lease\nUnit B")
+    editor.get_by_label("Valid from").fill("2026-02-01")
+    editor.get_by_role("button", name="Save").click()
+    panel = page.locator(".wb-context-check")
+    expect(editor).to_have_count(0)
+    panel.get_by_label("Profile").select_option("household")
+    panel.get_by_label("Booking date").fill("2026-01-31")
+    panel.get_by_role("button").click()
+    expect(panel).to_contain_text("No matching context")
+    panel.get_by_label("Booking date").fill("2026-02-01")
+    panel.get_by_role("button").click()
+    expect(panel).to_contain_text("Synthetic lease")
+    page.locator(".wb-table").get_by_role("button", name="Edit", exact=True).first.click()
+    expect(editor.locator("textarea")).to_have_value("Synthetic lease\nUnit B")
+    editor.get_by_label("Valid from").fill("")
+    editor.get_by_role("button", name="Save").click()
+    expect(page.locator(".wb-table")).to_contain_text("No date limit")

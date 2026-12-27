@@ -477,6 +477,8 @@ CREATE TABLE IF NOT EXISTS ledger_rules (
 );
 
 CREATE TABLE IF NOT EXISTS ledger_hints (
+    valid_from TEXT,
+    valid_to TEXT,
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL REFERENCES ledger_profiles(id),
     text TEXT NOT NULL,

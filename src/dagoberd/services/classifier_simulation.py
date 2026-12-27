@@ -26,8 +26,8 @@ class Spec(BaseModel):
     model_config = ConfigDict(extra="forbid")
     accounts: list[str] = Field(min_length=1)
     profiles: list[str] = Field(default_factory=list)
-    stages: list[Literal["import", "rule", "history", "hint", "llm"]] = Field(
-        default=["import", "rule", "history", "hint", "llm"], min_length=1
+    stages: list[Literal["import", "rule", "history", "llm"]] = Field(
+        default=["import", "rule", "history", "llm"], min_length=1
     )
     classifiers: list[str] = Field(default_factory=list)
     import_profile: str | None = None

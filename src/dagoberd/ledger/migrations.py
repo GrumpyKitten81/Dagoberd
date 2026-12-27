@@ -1009,6 +1009,11 @@ def _migration_022_classifiers(connection: sqlite3.Connection) -> None:
 )""")
 
 
+def _migration_023_context(connection: sqlite3.Connection) -> None:
+    for column in ("valid_from", "valid_to"):
+        _add_column(connection, "ledger_hints", column, "TEXT")
+
+
 MIGRATIONS = (
     Migration(
         version=1,
@@ -1188,6 +1193,12 @@ MIGRATIONS = (
         name="classification_workbench",
         signature="classifier-settings-v1;rule-scopes-v1;source-import-profile-v1;classification-runs-v1",
         apply=_migration_022_classifiers,
+    ),
+    Migration(
+        version=23,
+        name="knowledge_validity",
+        signature="ledger_hints:valid_from:valid_to:v1",
+        apply=_migration_023_context,
     ),
 )
 
