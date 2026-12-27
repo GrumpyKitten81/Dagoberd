@@ -1,4 +1,4 @@
-import { bind, builtinLabel, joinMessages, msg } from './i18n.js';
+import { bind, builtinLabel, dimensionValueLabel, joinMessages, msg } from './i18n.js';
 import { append, clear, el } from './dom.js';
 import { account, api, state } from './store.js';
 import { dimensionsPanel } from './dimensions.js';
@@ -206,7 +206,7 @@ function universes() {
   return {
     category: Object.entries(state.metadata.profiles).flatMap(([profile, categories]) => categories.map((category) => ({ code: `${profile}:${category.code}`, label: joinMessages([profile, builtinLabel(category.code, category.name)], ' · ') }))),
     tag: state.metadata.tags.map((tag) => ({ code: tag.name, label: tag.name })),
-    dimension_value: state.metadata.dimensions.flatMap((dimension) => dimension.values.map((value) => ({ code: `${dimension.code}:${value.code}`, label: joinMessages([builtinLabel(dimension.code, dimension.name), ' · ', value.name, value.active && dimension.active ? '' : msg('admin.inactive_suffix')]) }))),
+    dimension_value: state.metadata.dimensions.flatMap((dimension) => dimension.values.map((value) => ({ code: `${dimension.code}:${value.code}`, label: joinMessages([builtinLabel(dimension.code, dimension.name), ' · ', dimensionValueLabel(dimension.code, value.code, value.name), value.active && dimension.active ? '' : msg('admin.inactive_suffix')]) }))),
   };
 }
 

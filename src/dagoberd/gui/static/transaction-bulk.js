@@ -1,5 +1,5 @@
 import { categories, choices, picker } from './transaction-picker.js';
-import { date, diagnostic, statusLabel, msg, joinMessages } from './i18n.js';
+import { date, diagnostic, dimensionValueLabel, statusLabel, msg, joinMessages } from './i18n.js';
 import { append, clear, el, formatAmount, notify } from './dom.js';
 import { api } from './store.js';
 
@@ -206,9 +206,9 @@ function dimensionField(code, values, context, draft, collectors) {
   const saved = draft.dimensions?.[code];
   const mode = choice([['set', msg("ui.set")], ['clear', msg("ui.remove")]], saved?.mode || 'set');
   const value = picker({ title: fieldLabel('dimension:' + code),
-    rows: choices(values.map(item => [item.code, item.name])),
+    rows: choices(values.map(item => [item.code, dimensionValueLabel(code, item.code, item.name)])),
     current: saved?.value || '', placeholder: msg('ui.select_value') });
-  const field = editableField(code, currentText(context.current.dimensions[code]), [mode, value], Boolean(saved));
+  const field = editableField(fieldLabel(`dimension:${code}`), dimensionValueLabel(code, currentText(context.current.dimensions[code])), [mode, value], Boolean(saved));
   const sync = () => { value.disabled = !field.enabled.checked || mode.value === 'clear'; };
   mode.addEventListener('change', sync);
   field.enabled.addEventListener('change', sync);
@@ -293,6 +293,7 @@ function labelled(title, control) {
 }
 
 function fieldLabel(field) {
+  if (field === 'dimension:recurrence') return msg('ui.recurring_filter');
   if (field.startsWith('dimension:')) return field.slice('dimension:'.length);
   return { category: msg("ui.category"), tags: msg("ui.tags"), merchant: msg("ui.merchant"), note: msg("ui.note"), status: msg("ui.status") }[field] || field;
 }

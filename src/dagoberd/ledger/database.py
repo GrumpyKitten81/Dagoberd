@@ -62,6 +62,19 @@ class LedgerDatabase:
                     ],
                 )
 
+                connection.execute(
+                    """INSERT INTO ledger_dimensions(id, code, name)
+                       VALUES ('builtin-dimension-recurrence', 'recurrence', 'Recurring')"""
+                )
+                connection.executemany(
+                    """INSERT INTO ledger_dimension_values(id, dimension_id, code, name)
+                       VALUES (?, 'builtin-dimension-recurrence', ?, ?)""",
+                    [
+                        (f"builtin-recurrence-{code}", code, code.title())
+                        for code in ("weekly", "monthly", "quarterly", "semiannual", "yearly")
+                    ],
+                )
+
         self._bind_workspace()
 
     def _bind_workspace(self) -> None:
@@ -79,18 +92,20 @@ class LedgerDatabase:
             ).fetchone()
             if existing and existing[0] != identity:
                 raise ValueError("Ledger belongs to another workspace")
-            if existing is None:
-                for table, previous, invalidated in (
-                    ("ledger_import_previews", "prepared", "failed"),
-                    ("ledger_bulk_previews", "prepared", "expired"),
-                    ("ledger_llm_previews", "ready", "invalidated"),
-                    ("ledger_llm_previews", "running", "invalidated"),
-                    ("ledger_document_batch_previews", "prepared", "failed"),
-                    ("ledger_delivery_previews", "ready", "invalidated"),
-                ):
-                    connection.execute(
-                        f"UPDATE {table} SET status=? WHERE status=?", (invalidated, previous)
-                    )
+            if existing is not None:
+                return
+            for table, previous, invalidated in (
+                ("ledger_import_previews", "prepared", "failed"),
+                ("ledger_classification_runs", "prepared", "expired"),
+                ("ledger_bulk_previews", "prepared", "expired"),
+                ("ledger_llm_previews", "ready", "invalidated"),
+                ("ledger_llm_previews", "running", "invalidated"),
+                ("ledger_document_batch_previews", "prepared", "failed"),
+                ("ledger_delivery_previews", "ready", "invalidated"),
+            ):
+                connection.execute(
+                    f"UPDATE {table} SET status=? WHERE status=?", (invalidated, previous)
+                )
             connection.execute(
                 "INSERT OR IGNORE INTO ledger_workspace_identity(singleton, workspace_id) VALUES (1, ?)",
                 (identity,),

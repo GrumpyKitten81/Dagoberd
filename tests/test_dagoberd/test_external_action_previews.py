@@ -124,6 +124,22 @@ def test_llm_preview_sends_only_exact_redacted_payload(repository):
     assert service.execute(str(preview["preview_id"]), str(preview["fingerprint"])) == result
 
 
+def test_llm_preview_preserves_deterministic_matches_and_checks_hint_changes(repository):
+    fake = FakeLLM()
+    service = LLMPreviewService(
+        repository, fake, LLMConfig(enabled=True, model="local-test"), PrivacyConfig()
+    )
+    repository.add_rule("freelance", "Synthetic", "Mystery", "expense.business")
+    assert service.create("freelance")["payloads"] == []
+    preview = service.create("freelance", standalone=True)
+    assert len(preview["payloads"]) == 1
+    assert not repository.list_classifications()
+    repository.add_hint("freelance", "Different instruction")
+    with pytest.raises(ValueError, match="settings changed"):
+        service.execute(str(preview["preview_id"]), str(preview["fingerprint"]))
+    assert fake.items == []
+
+
 def test_llm_preview_rejects_wrong_fingerprint(repository):
     fake = FakeLLM()
     config = LLMConfig(enabled=True, model="local-test")

@@ -1,4 +1,4 @@
-import { builtinLabel, msg, statusLabel } from './i18n.js';
+import { builtinLabel, dimensionValueLabel, msg, statusLabel } from './i18n.js';
 import { el, notify, select, append } from './dom.js';
 import { api, state } from './store.js';
 
@@ -121,7 +121,7 @@ export function merchantEditor(item, row, reload) {
 
 export function dimensionEditor(item, row, dimensionCode, reload) {
   const values = state.options.dimension_value[dimensionCode] || [];
-  const entries = values.map((value) => ({ value: value.code, label: value.name }));
+  const entries = values.map((value) => ({ value: value.code, label: dimensionValueLabel(dimensionCode, value.code, value.name) }));
   return select(entries, item.dimensions[dimensionCode] || '', async (event) => {
     await mutate(
       row,

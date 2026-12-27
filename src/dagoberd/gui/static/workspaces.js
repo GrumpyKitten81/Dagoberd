@@ -69,7 +69,7 @@ export async function initializeWorkspaces(app) {
     entries, activeId: activeEntry()?.id, label: label(),
     onSelect: navigateWorkspace, onManage: manage,
   });
-  document.querySelector('.brand').insertAdjacentElement('afterend', picker.button);
+  document.querySelector('#workspace-choice').append(picker.button);
   if (usable()) return true;
   showGate();
   return false;

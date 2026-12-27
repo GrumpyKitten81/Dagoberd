@@ -243,6 +243,7 @@ TOOL_DEFINITIONS = (
                 "path": {"type": "string"},
                 "account_id": {"type": "string"},
                 "profile": {"type": "string"},
+                "auto_classify": {"type": "boolean", "default": True},
             },
             ["source", "path"],
         ),
@@ -1451,6 +1452,7 @@ class MCPService:
                     arguments["path"],
                     arguments.get("account_id"),
                     arguments.get("profile"),
+                    auto_classify=arguments.get("auto_classify", True),
                 )
                 .as_dict()
             )

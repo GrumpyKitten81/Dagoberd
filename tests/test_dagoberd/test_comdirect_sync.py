@@ -6,6 +6,7 @@ import pytest
 from dagoberd.ledger.database import LedgerDatabase
 from dagoberd.ledger.models import AccountType, NormalizedTransaction, TransactionStatus
 from dagoberd.ledger.repository import LedgerRepository
+from dagoberd.profiles import install_builtin_profiles
 from dagoberd.providers.comdirect import (
     ComdirectProvider,
     ComdirectTemporaryError,
@@ -388,3 +389,15 @@ def test_disabled_sync_target_is_skipped_or_rejected_without_new_bookings(reposi
     assert repository.list_transactions() == []
     assert repository.list_balance_snapshots() == before
     assert repository.get_account(account["id"])["enabled"] == 0
+
+
+def test_sync_applies_automatic_rules_only_to_new_rows(repository: LedgerRepository) -> None:
+    install_builtin_profiles(repository)
+    repository.add_rule("household", "Grocery", "Grocery", "expense.food")
+    page = TransactionPage("remote-1", 0, 1, (transaction("Grocery"),))
+    sync = ComdirectSyncService(repository, FakeProvider([page]), "test")
+    assert sync.synchronize().imported == 1
+    assert sync.synchronize().skipped == 1
+    (result,) = repository.list_classifications()
+    assert result["category_code"] == "expense.food"
+    assert result["source"] == "rule"

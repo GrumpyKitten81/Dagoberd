@@ -24,7 +24,11 @@ const TABS = {
     },
   }),
   data: renderData,
-  classification: renderClassification,
+  classification: root => {
+    const tab = state.classificationTab;
+    state.classificationTab = undefined;
+    return renderClassification(root, tab);
+  },
 };
 const app = document.querySelector('#app');
 
@@ -249,6 +253,7 @@ window.addEventListener('dagoberd:navigate', async (event) => {
     state.transactionFilters = detail.filters;
   }
   state.tab = detail.tab in TABS ? detail.tab : state.tab;
+  if (state.tab === "classification" && detail.simulation) state.classificationTab = "simulation";
   setActiveTab();
   await render();
 });

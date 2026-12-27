@@ -43,8 +43,6 @@ def recurring_workspace(tmp_path_factory):
         balance_date=date(2026, 7, 1),
         idempotency_key="recurring-filter-cash",
     )
-    service.create_dimension("recurrence", "Wiederkehrend")
-    service.create_dimension_value("recurrence", "m", "Monatlich")
     subscription = service.create_manual_transaction(
         account["id"],
         booking_date=date(2026, 7, 2),
@@ -53,7 +51,7 @@ def recurring_workspace(tmp_path_factory):
         idempotency_key="recurring-filter-subscription",
     )
     service.set_transaction_dimension(
-        subscription["id"], "recurrence", "m", expected_version=subscription["version"]
+        subscription["id"], "recurrence", "monthly", expected_version=subscription["version"]
     )
     service.create_manual_transaction(
         account["id"],

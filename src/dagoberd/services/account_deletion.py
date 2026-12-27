@@ -26,6 +26,7 @@ DELETABLE_TABLES = frozenset(
         "ledger_account_columns",
         "ledger_account_profiles",
         "ledger_account_stages",
+        "ledger_classifier_settings",
         "ledger_rules",
         "ledger_hints",
         "ledger_transactions",

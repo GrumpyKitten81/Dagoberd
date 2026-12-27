@@ -1,5 +1,5 @@
 import { categories, choices, picker } from './transaction-picker.js';
-import { builtinLabel, statusLabel, msg, bind, number, date } from './i18n.js';
+import { builtinLabel, dimensionValueLabel, statusLabel, msg, bind, number, date } from './i18n.js';
 import { append, clear, dialog, el, formatAmount, notify, positionPopover, svg } from './dom.js';
 import { explainDialog } from './classification.js';
 import { assignDocumentDialog } from './documents.js';
@@ -165,7 +165,9 @@ function activeFilters() {
     if (!value) continue;
     const display = value === true
       ? msg("ui.yes")
-      : (valueLabels[key] || {})[value] || value;
+      : key.startsWith('dimension:')
+        ? dimensionValueLabel(key.slice('dimension:'.length), value)
+        : (valueLabels[key] || {})[value] || value;
     append(node, el('button', {
       type: 'button',
       className: 'ui-chip filter-chip',
@@ -333,7 +335,7 @@ function documentStatusEntries() {
 
 function dimensionEntries(code, options = state.options) {
   return (options.dimension_value[code] || []).map((entry) =>
-    [entry.code, entry.name]);
+    [entry.code, dimensionValueLabel(code, entry.code, entry.name)]);
 }
 
 function recurringEntries() {
@@ -580,7 +582,10 @@ function renderCell(cell, item, column) {
   else if (column === 'merchant') append(cell, item.merchant || '—');
   else if (column === 'note') append(cell, item.note || '—');
   else if (column === 'booking_status') append(cell, statusLabel(item.booking_status));
-  else if (column.startsWith('dimension:')) append(cell, item.dimensions[column.split(':')[1]] || '—');
+  else if (column.startsWith('dimension:')) {
+    const code = column.slice('dimension:'.length);
+    append(cell, dimensionValueLabel(code, item.dimensions[code] || '—'));
+  }
 }
 
 function statusIndicators(item) {
@@ -833,7 +838,7 @@ function showRowMenu(item, event) {
     style: `left:${Math.min(event.clientX, window.innerWidth - 210)}px;top:${Math.min(event.clientY, window.innerHeight - 160)}px`,
   }, [
     el('button', { type: 'button', onclick: () => { menu.remove(); showDetail(item.id); } }, msg("ui.open_details")),
-    el('button', { type: 'button', onclick: () => { menu.remove(); explainDialog(item.id); } }, msg("ui.explain_classification")),
+    el('button', { type: 'button', onclick: () => { menu.remove(); explainDialog(item.id, item.account_id); } }, msg("ui.explain_classification")),
     el('button', { type: 'button', onclick: () => { menu.remove(); assignDocumentDialog(item, () => reloadSingle(item.id)); } }, msg("ui.match_document")),
   ]);
   const close = (closeEvent) => {
@@ -873,7 +878,7 @@ async function showDetail(transactionId, { keepSelection = false } = {}) {
       },
     });
     panel.querySelector('.detail > header')?.append(el('button', {
-      type: 'button', title: msg("ui.explain_classification"), onclick: () => explainDialog(transactionId),
+      type: 'button', title: msg("ui.explain_classification"), onclick: () => explainDialog(transactionId, detail.account_id),
     }, msg("ui.explain")));
   } catch (error) {
     notify(error.message, 'error');

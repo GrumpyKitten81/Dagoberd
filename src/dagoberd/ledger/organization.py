@@ -13,6 +13,7 @@ from typing import Any
 
 from dagoberd.accounts import AccountScope
 
+from .automatic_classification import classify_new
 from .models import (
     VALID_TRANSACTION_STATUS_TRANSITIONS,
     AccountType,
@@ -350,6 +351,8 @@ class OrganizationService:
                 actor="manual",
                 idempotency_key=f"manual-transaction:{digest}",
             )
+            if not category_code:
+                classify_new(self.repository, connection, [transaction_id])
             created = connection.execute(
                 "SELECT * FROM ledger_transactions WHERE id=?", (transaction_id,)
             ).fetchone()
@@ -1636,6 +1639,8 @@ class OrganizationService:
         action: str | BulkAction,
         transaction_ids: Iterable[str],
         payload: dict[str, Any],
+        *,
+        preserve_new_reviews: bool = False,
     ) -> dict[str, Any]:
         try:
             normalized_action = BulkAction(action).value
@@ -1658,6 +1663,8 @@ class OrganizationService:
                     connection, normalized_action, payload
                 )
                 changes = None
+            if preserve_new_reviews:
+                normalized_payload["preserve_new_reviews"] = True
             fingerprint = hashlib.sha256(
                 json.dumps(
                     {
@@ -1779,7 +1786,7 @@ class OrganizationService:
                 LEFT JOIN ledger_classifications cl ON cl.id=(
                     SELECT latest.id FROM ledger_classifications latest
                     WHERE latest.transaction_id=t.id AND latest.status='applied'
-                    ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1
+                    ORDER BY latest.created_at DESC, latest.rowid DESC LIMIT 1
                 )
                 LEFT JOIN ledger_profiles cp ON cp.id=cl.profile_id
                 LEFT JOIN ledger_categories c ON c.id=cl.category_id
@@ -2342,6 +2349,7 @@ class OrganizationService:
                         transaction_ids=tuple(conflicts),
                     )
                 payload = json.loads(preview["payload_json"])
+                preserve_new_reviews = payload.pop("preserve_new_reviews", False)
                 selection_rows = self._bulk_selection_rows(connection, tuple(transaction_ids))
                 if action == BulkAction.EDIT_FIELDS.value:
                     revalidated = self._validate_edit_fields_payload(
@@ -2380,15 +2388,16 @@ class OrganizationService:
                                 transition["to"],
                                 version,
                             )
-                        connection.execute(
-                            """UPDATE ledger_review_items
-                               SET status='resolved', version=version+1,
-                                   updated_at=CURRENT_TIMESTAMP
-                               WHERE item_type='new_transaction'
-                                 AND entity_type='transaction' AND entity_id=?
-                                 AND status='open'""",
-                            (item["transaction_id"],),
-                        )
+                        if not preserve_new_reviews:
+                            connection.execute(
+                                """UPDATE ledger_review_items
+                                   SET status='resolved', version=version+1,
+                                       updated_at=CURRENT_TIMESTAMP
+                                   WHERE item_type='new_transaction'
+                                     AND entity_type='transaction' AND entity_id=?
+                                     AND status='open'""",
+                                (item["transaction_id"],),
+                            )
                         self.repository._audit(
                             connection,
                             "transaction",

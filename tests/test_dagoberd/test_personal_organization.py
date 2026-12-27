@@ -226,14 +226,14 @@ def test_bulk_preview_is_atomic_versioned_and_audited(tmp_path):
         account["id"],
         booking_date=date(2026, 7, 1),
         amount=Decimal("-10"),
-        purpose="Software A",
+        purpose="Synthetic purchase A",
         idempotency_key="bulk-booking-a",
     )
     second = service.create_manual_transaction(
         account["id"],
         booking_date=date(2026, 7, 2),
         amount=Decimal("-20"),
-        purpose="Software B",
+        purpose="Synthetic purchase B",
         idempotency_key="bulk-booking-b",
     )
     preview = service.create_bulk_preview(
@@ -718,3 +718,49 @@ def test_search_and_count_agree_on_every_filter(tmp_path):
     ]
     for item in filters:
         assert len(service.search_transactions(item, limit=500)) == service.count_transactions(item)
+
+
+@pytest.mark.parametrize("action", ["dimension_set", "edit_fields"])
+@pytest.mark.parametrize("preserve", [True, False])
+def test_bulk_review_policy_is_bound_to_preview(tmp_path, capsys, action, preserve):
+    repository, service = _service(tmp_path)
+    account = service.create_manual_account(
+        "Cash", account_kind="cash", idempotency_key="review-policy-account"
+    )
+    transaction = service.create_manual_transaction(
+        account["id"],
+        booking_date=date(2026, 8, 1),
+        amount=Decimal("-1"),
+        purpose="Review policy",
+        idempotency_key="review-policy-booking",
+    )
+    before = service.list_review_items(item_type="new_transaction")
+    assert len(before) == 1
+    command = [
+        "--config",
+        str(_minimal_config(tmp_path)),
+        "--db",
+        str(repository.database.path),
+        "bulk",
+        "preview",
+        action,
+        transaction["id"],
+    ]
+    if action == "dimension_set":
+        command.extend(["--dimension", "recurrence", "--value", "monthly"])
+    else:
+        command.extend(["--patch-json", json.dumps({"note": {"mode": "replace", "text": "Test"}})])
+    assert main(command) == 0
+    default = json.loads(capsys.readouterr().out)
+    assert main([*command, "--preserve-new-reviews"]) == 0
+    kept = json.loads(capsys.readouterr().out)
+    assert kept["payload"]["preserve_new_reviews"] is True
+    assert kept["version_fingerprint"] != default["version_fingerprint"]
+    with pytest.raises(ValueError, match="fingerprint"):
+        service.execute_bulk_preview(kept["preview_id"], fingerprint=default["version_fingerprint"])
+    preview = kept if preserve else default
+    result = service.execute_bulk_preview(
+        preview["preview_id"], fingerprint=preview["version_fingerprint"]
+    )
+    assert result["changed"] == 1
+    assert service.list_review_items(item_type="new_transaction") == (before if preserve else [])

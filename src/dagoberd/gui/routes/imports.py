@@ -20,6 +20,7 @@ class PreviewRequest(BaseModel):
     profile: str | None = None
     account_id: str | None = None
     path: str
+    auto_classify: bool = True
 
 
 def _context(request: Request) -> GuiContext:
@@ -50,7 +51,13 @@ def preview(payload: PreviewRequest, request: Request) -> dict:
     return success(
         _context(request)
         .imports()
-        .preview(payload.source, payload.path, payload.account_id, payload.profile)
+        .preview(
+            payload.source,
+            payload.path,
+            payload.account_id,
+            payload.profile,
+            auto_classify=payload.auto_classify,
+        )
         .as_dict(),
         contract_version=GUI_CONTRACT_VERSION,
     )

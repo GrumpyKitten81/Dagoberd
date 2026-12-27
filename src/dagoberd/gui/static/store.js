@@ -115,8 +115,9 @@ export async function loadOptions(isCurrent = () => true) {
 function globalOptions() {
   const dimensionValues = {};
   for (const dimension of state.metadata.dimensions) {
-    if (dimension.values.length) {
-      dimensionValues[dimension.code] = dimension.values.map((value) => ({
+    const activeValues = dimension.values.filter((value) => value.active);
+    if (dimension.active && activeValues.length) {
+      dimensionValues[dimension.code] = activeValues.map((value) => ({
         code: value.code,
         name: value.name,
       }));

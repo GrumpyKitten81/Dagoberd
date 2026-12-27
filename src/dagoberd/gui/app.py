@@ -15,6 +15,7 @@ from dagoberd.gui.errors import install_error_handlers
 from dagoberd.gui.jobs import JobRegistry
 from dagoberd.gui.routes import (
     admin,
+    classifiers,
     dashboard,
     documents,
     imports,
@@ -54,6 +55,7 @@ def create_app(loaded: LoadedConfig | None, token: str) -> FastAPI:
         dashboard.router,
         transactions.router,
         admin.router,
+        classifiers.router,
         imports.router,
         documents.router,
         operations.router,

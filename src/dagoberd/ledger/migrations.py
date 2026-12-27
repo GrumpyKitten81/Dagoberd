@@ -989,6 +989,26 @@ def _migration_018_account_source_routes(connection: sqlite3.Connection) -> None
     )
 
 
+def _migration_022_classifiers(connection: sqlite3.Connection) -> None:
+    for table in ("ledger_rules", "ledger_hints"):
+        _add_column(connection, table, "scope_json", "TEXT")
+    _add_column(connection, "ledger_source_transactions", "import_profile", "TEXT")
+    connection.execute("""CREATE TABLE IF NOT EXISTS ledger_classifier_settings (
+    account_id TEXT PRIMARY KEY REFERENCES ledger_accounts(id) ON DELETE CASCADE,
+    settings_json TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1
+)""")
+    connection.execute("""CREATE TABLE IF NOT EXISTS ledger_classification_runs (
+    id TEXT PRIMARY KEY,
+    status TEXT NOT NULL CHECK(status IN ('prepared','executed','expired')),
+    specification TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    executed_at TEXT
+)""")
+
+
 MIGRATIONS = (
     Migration(
         version=1,
@@ -1162,6 +1182,12 @@ MIGRATIONS = (
         name="account_deletion",
         signature="ledger_account_deletions:v1",
         apply=migrate_account_deletions,
+    ),
+    Migration(
+        version=22,
+        name="classification_workbench",
+        signature="classifier-settings-v1;rule-scopes-v1;source-import-profile-v1;classification-runs-v1",
+        apply=_migration_022_classifiers,
     ),
 )
 

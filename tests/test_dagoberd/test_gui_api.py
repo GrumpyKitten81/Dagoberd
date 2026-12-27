@@ -477,7 +477,6 @@ def test_gui_search_applies_account_and_date_filters(tmp_path):
 
 def test_gui_search_filters_by_recurring_dimension(tmp_path):
     client, headers, service, account_id = _client(tmp_path)
-    service.create_dimension("recurrence", "Wiederkehrend")
     service.create_dimension_value("recurrence", "m", "Monatlich")
     recurring = service.create_manual_transaction(
         account_id,
@@ -512,7 +511,6 @@ def test_gui_search_filters_by_recurring_dimension(tmp_path):
 
 def test_gui_search_supports_extended_sorting(tmp_path):
     client, headers, service, account_id = _client(tmp_path)
-    service.create_dimension("recurrence", "Wiederkehrend")
     service.create_dimension_value("recurrence", "m", "Monatlich")
     rent = service.create_manual_transaction(
         account_id,

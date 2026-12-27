@@ -15,8 +15,9 @@ from dagoberd.config import ImportAnnotationConfig
 from dagoberd.importers import get_importer
 from dagoberd.importers.base import FileImporter, ImportBatch, ImportIssue
 from dagoberd.importers.tabular import TabularImporter
+from dagoberd.ledger.classifier_scope import Settings, settings
 from dagoberd.ledger.repository import LedgerRepository
-from dagoberd.services.import_annotations import ImportAnnotationService
+from dagoberd.services.import_annotations import ImportAnnotationService, TransactionAnnotationPlan
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +45,7 @@ class ImportPreview:
     account_actions: tuple[dict, ...] = ()
     transfer_candidate_count: int = 0
     transfer_pair_count: int = 0
+    auto_classify: bool = True
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -61,6 +63,7 @@ class ImportExecution:
     balance_snapshots: int = 0
     transfer_candidates: int = 0
     transfer_relations_suggested: int = 0
+    automatically_classified: int = 0
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -136,6 +139,8 @@ class ImportService:
         path: str | Path,
         account_id: str | None = None,
         profile: str | None = None,
+        *,
+        auto_classify: bool = True,
     ) -> ImportPreview:
         importer = self._importer(source, profile)
         file_path = Path(path).resolve()
@@ -160,13 +165,6 @@ class ImportService:
             warnings.append(
                 "Source account identity is missing; confirm the selected account with the user"
             )
-        annotation_config = self._annotation_config(profile)
-        annotation_warnings: list[str] = []
-        if annotation_config:
-            plans = ImportAnnotationService(self.repository).plan(transactions, annotation_config)
-            annotation_warnings = [warning for plan in plans for warning in plan.warnings]
-            if annotation_warnings:
-                warnings.append(f"{len(annotation_warnings)} Annotations-Warnung(en)")
         identities = [
             (transaction.account_external_id, transaction.external_id)
             for transaction in transactions
@@ -242,8 +240,16 @@ class ImportService:
             account_types,
             account_display_names,
         )
+        annotation_warnings: list[str] = []
+        plans, mapping_hash = self._plans(transactions, profile, account_actions)
+        if plans:
+            annotation_warnings = [warning for plan in plans for warning in plan.warnings]
+            if annotation_warnings:
+                warnings.append(f"{len(annotation_warnings)} Annotations-Warnung(en)")
         transfer_candidate_count, transfer_pair_count = self._transfer_preview(transactions)
         summary: dict[str, Any] = {
+            "mapping_hash": mapping_hash,
+            "auto_classify": auto_classify,
             "profile": profile,
             "count": len(transactions),
             "rows_total": batch.rows_total,
@@ -277,6 +283,7 @@ class ImportService:
             summary=summary,
         )
         return ImportPreview(
+            auto_classify=auto_classify,
             preview_id=preview_id,
             source=source,
             account_id=account_id,
@@ -329,24 +336,25 @@ class ImportService:
                 raise ValueError("Import file no longer passes validation; create a new preview")
             transactions = list(batch.transactions)
             profile = preview["summary"].get("profile")
-            annotation_config = self._annotation_config(profile)
             annotation_service = ImportAnnotationService(self.repository)
-            plans = (
-                annotation_service.plan(transactions, annotation_config)
-                if annotation_config
-                else []
+            plans, mapping_hash = self._plans(
+                transactions, profile, preview["summary"]["account_actions"]
             )
+            if mapping_hash != preview["summary"].get("mapping_hash", mapping_hash):
+                raise ValueError("Classification mappings changed. Create a new import preview.")
             result = self.repository.import_transactions(
                 provider_kind,
                 provider_name,
                 transactions,
+                import_profile=profile,
+                auto_classify=preview["summary"].get("auto_classify", False),
                 balance_snapshots=batch.balance_snapshots,
                 category_annotations=annotation_service.category_annotations(plans),
                 account_types=self._account_metadata(preview["summary"].get("profile"))[0],
                 account_display_names=self._account_metadata(preview["summary"].get("profile"))[1],
             )
             annotations_applied = result.annotations_applied
-            if annotation_config:
+            if plans:
                 apply_result = annotation_service.apply(
                     account_id,
                     plans,
@@ -376,6 +384,7 @@ class ImportService:
             len(batch.balance_snapshots),
             result.transfer_candidates,
             result.transfer_relations_suggested,
+            result.automatically_classified,
         )
 
     @staticmethod
@@ -543,6 +552,29 @@ class ImportService:
                 return "manual", account["provider_name"]
         return importer.provider_kind, self._provider_name(importer, account_id)
 
+    def _plans(
+        self, transactions: list, profile: str | None, actions: tuple | list
+    ) -> tuple[list[TransactionAnnotationPlan], str]:
+        default = self._annotation_config(profile)
+        configs = {}
+        with self.repository.database.connect() as conn:
+            for action in actions:
+                config = (
+                    settings(conn, action["account_id"]) if action["account_id"] else Settings()
+                )
+                configs[action["source_account"]] = effective_mapping(config, profile, default)
+        service = ImportAnnotationService(self.repository)
+        plans = []
+        for transaction in transactions:
+            mapping = configs.get(transaction.account_external_id, default)
+            if mapping:
+                plans.extend(service.plan([transaction], mapping))
+        encoded = json.dumps(
+            {key: value.model_dump() if value else None for key, value in configs.items()},
+            sort_keys=True,
+        )
+        return plans, hashlib.sha256(encoded.encode()).hexdigest()
+
     def _annotation_config(self, profile: str | None) -> ImportAnnotationConfig | None:
         if not profile:
             return None
@@ -603,3 +635,14 @@ class ImportService:
         if source == "tabular" and mapping:
             return TabularImporter(mapping)
         return get_importer(source)
+
+
+def effective_mapping(
+    config: Settings, profile: str | None, default: ImportAnnotationConfig | None
+) -> ImportAnnotationConfig | None:
+    override = config.imports.get(profile or "")
+    if override:
+        default = (default or ImportAnnotationConfig()).model_copy(update=override.model_dump())
+    if default and not config.import_enabled:
+        return default.model_copy(update={"category_column": None, "profile_columns": {}})
+    return default

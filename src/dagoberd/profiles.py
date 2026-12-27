@@ -107,6 +107,16 @@ def install_builtin_profiles(repository: LedgerRepository) -> None:
                     "SELECT name FROM ledger_rules WHERE profile_id=?", (profile_id,)
                 )
             }
+            # A renamed or removed default must not reappear on the next launch.
+            existing.update(
+                row[0]
+                for row in connection.execute(
+                    """SELECT json_extract(before_json,'$.name') FROM ledger_audit_events
+                   WHERE entity_type='rule' AND operation IN ('update','delete')
+                   AND json_extract(before_json,'$.profile_id')=?""",
+                    (profile_id,),
+                )
+            )
         for name, pattern, category_code, priority in definition["rules"]:
             if (
                 name not in existing

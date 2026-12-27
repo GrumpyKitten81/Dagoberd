@@ -41,6 +41,7 @@ class RulesRequest(BaseModel):
 
 
 class LLMPreviewRequest(RulesRequest):
+    standalone: bool = False
     transaction_ids: list[str] | None = None
 
 
@@ -54,6 +55,7 @@ class ClassificationReviewRequest(BaseModel):
 
 
 class RuleRequest(BaseModel):
+    scope: dict | None = None
     profile_code: str
     name: str
     pattern: str
@@ -64,6 +66,7 @@ class RuleRequest(BaseModel):
 
 
 class RuleUpdateRequest(BaseModel):
+    scope: dict | None = None
     expected_version: int = Field(ge=1)
     name: str | None = None
     pattern: str | None = None
@@ -74,6 +77,7 @@ class RuleUpdateRequest(BaseModel):
 
 
 class HintRequest(BaseModel):
+    scope: dict | None = None
     profile_code: str
     text: str
     pattern: str | None = None
@@ -93,6 +97,7 @@ class ExplainRequest(BaseModel):
 
 
 class RuleTestRequest(BaseModel):
+    hint: bool = False
     pattern: str
     profile_code: str
     account_id: str | None = None
@@ -211,6 +216,7 @@ def llm_preview(payload: LLMPreviewRequest, request: Request) -> dict:
         .create(
             payload.profile_code,
             transaction_ids=payload.transaction_ids,
+            standalone=payload.standalone,
             account_scope=_scope(payload.account_id),
             limit=payload.limit,
         ),
@@ -269,6 +275,7 @@ def add_rule(payload: RuleRequest, request: Request) -> dict:
         payload.priority,
         payload.account_id,
         payload.active,
+        scope=payload.scope,
     )
     return success({"id": identifier}, contract_version=GUI_CONTRACT_VERSION)
 
@@ -308,6 +315,7 @@ def add_hint(payload: HintRequest, request: Request) -> dict:
         priority=payload.priority,
         account_id=payload.account_id,
         active=payload.active,
+        scope=payload.scope,
     )
     return success({"id": identifier}, contract_version=GUI_CONTRACT_VERSION)
 

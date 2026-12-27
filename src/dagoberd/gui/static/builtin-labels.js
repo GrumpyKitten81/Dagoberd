@@ -1,4 +1,10 @@
 export const builtinLabels = {
+  "recurrence": [
+    {
+      "names": ["Recurring", "Recurrence", "Wiederkehrend", "Recurrente"],
+      "key": "ui.recurring_filter"
+    }
+  ],
   "rental": [
     {
       "names": [

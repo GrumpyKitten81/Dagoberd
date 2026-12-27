@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS ledger_source_transactions (
     external_id TEXT NOT NULL,
     idempotency_key TEXT NOT NULL UNIQUE,
     raw_payload_json TEXT NOT NULL,
+    import_profile TEXT,
     imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(provider_id, account_id, external_id)
 );
@@ -471,6 +472,7 @@ CREATE TABLE IF NOT EXISTS ledger_rules (
     active INTEGER NOT NULL DEFAULT 1,
     version INTEGER NOT NULL DEFAULT 1,
     account_id TEXT REFERENCES ledger_accounts(id),
+    scope_json TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -484,6 +486,7 @@ CREATE TABLE IF NOT EXISTS ledger_hints (
     active INTEGER NOT NULL DEFAULT 1,
     version INTEGER NOT NULL DEFAULT 1,
     account_id TEXT REFERENCES ledger_accounts(id),
+    scope_json TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -706,6 +709,22 @@ CREATE TABLE IF NOT EXISTS ledger_account_deletions (
     fingerprint TEXT NOT NULL,
     status TEXT NOT NULL CHECK(status IN ('prepared', 'executed')),
     receipt_json TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    executed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS ledger_classifier_settings (
+    account_id TEXT PRIMARY KEY REFERENCES ledger_accounts(id) ON DELETE CASCADE,
+    settings_json TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS ledger_classification_runs (
+    id TEXT PRIMARY KEY,
+    status TEXT NOT NULL CHECK(status IN ('prepared','executed','expired')),
+    specification TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    summary TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     executed_at TEXT
 );

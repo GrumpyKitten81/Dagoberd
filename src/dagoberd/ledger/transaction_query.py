@@ -55,7 +55,7 @@ def build_transaction_query(
                LEFT JOIN ledger_classifications cl ON cl.id=(
                    SELECT latest.id FROM ledger_classifications latest
                    WHERE latest.transaction_id=t.id AND latest.status='applied'
-                   ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1
+                   ORDER BY latest.created_at DESC, latest.rowid DESC LIMIT 1
                )
                LEFT JOIN ledger_categories c ON c.id=cl.category_id
                LEFT JOIN ledger_profiles cp ON cp.id=cl.profile_id

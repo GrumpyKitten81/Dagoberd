@@ -39,6 +39,7 @@ class LLMPreviewService:
         account_scope: AccountScope | None = None,
         limit: int = 100,
         ttl_minutes: int = 30,
+        standalone: bool = False,
     ) -> dict[str, object]:
         if not self.config.enabled:
             raise ValueError("LLM is disabled; configure it with 'dagoberd setup'")
@@ -59,7 +60,17 @@ class LLMPreviewService:
             for transaction_id in transaction_ids[:limit]:
                 if not self.classification.stage_enabled(transaction_id, "llm"):
                     continue
-                if self.classification.classify_deterministic(transaction_id, profile_code):
+                current = self.repository.get_transaction(transaction_id)
+                if not self.classification.profile_available(current["account_id"], profile_code):
+                    continue
+                if account_scope and current[
+                    "account_id"
+                ] not in self.repository.resolve_account_scope(account_scope):
+                    raise ValueError("Transaction outside selected accounts")
+                if not standalone and any(
+                    step["status"] == "match"
+                    for step in self.classification.explain(transaction_id, profile_code)
+                ):
                     continue
                 item = self.classification.build_llm_input(transaction_id, profile_code)
                 if item is None:
@@ -212,6 +223,17 @@ class LLMPreviewService:
                     )
             payloads: list[dict[str, object]] = json.loads(row["payload_json"])
             profile = str(row["profile_code"])
+            for payload in payloads:
+                tx = str(payload["transaction_id"])
+                account = self.repository.get_transaction(tx)["account_id"]
+                current_input = self.classification.build_llm_input(tx, profile)
+                if (
+                    not self.classification.stage_enabled(tx, "llm")
+                    or not self.classification.profile_available(account, profile)
+                    or not current_input
+                    or current_input.model_dump(mode="json") != payload
+                ):
+                    raise VersionConflictError("Classification settings changed after preview")
             claimed = connection.execute(
                 "UPDATE ledger_llm_previews SET status='running' WHERE id=? AND status='ready'",
                 (preview_id,),

@@ -97,6 +97,11 @@ export function builtinLabel(code, name) {
   return definition ? msg(definition.key) : name;
 }
 
+export function dimensionValueLabel(dimension, code, fallback = code) {
+  const key = `recurrence.${code}`;
+  return dimension === 'recurrence' && Object.hasOwn(en, key) ? msg(key) : fallback;
+}
+
 export function statusLabel(code) {
   return Object.hasOwn(en, `status.${code}`) ? msg(`status.${code}`) : code;
 }

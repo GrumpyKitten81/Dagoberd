@@ -90,7 +90,7 @@ poetry run dagoberd classifications run freelance --preview <preview-id> --finge
 poetry run dagoberd classifications review --profile freelance --status suggested
 ```
 
-Preview creation can already apply deterministic classifications and requires authorization to mutate. Changed transactions or request settings require a new preview. Preview v2 preserves historical results while invalidating legacy unbound open previews.
+Creating an AI preview stores the redacted request and leaves classifications unchanged. By default, bookings with a deterministic match are skipped. Changed transactions or request settings require a new preview. Preview v2 preserves historical results while invalidating legacy unbound open previews.
 
 ### Data roots and base currency
 
@@ -360,7 +360,23 @@ poetry run dagoberd documents unmatch <match-id> --version <version>
 
 ## 6. Classification and splits
 
-The order is rules → confirmed history → hints → optional model. Rules inspect purpose in priority order; history requires an exact confirmed previous counterparty/purpose match. Hints provide deterministic patterns or model context. Account-specific profiles/stages restrict decisions.
+New file imports, Comdirect sync and manual entry apply rules, confirmed history and patterned hints in that order. Existing rows, duplicates and explicitly categorized entries are skipped. The automatic path runs locally inside the booking transaction without model calls. The optional model remains a separate action. Active profiles, account category restrictions and stage switches apply. An empty profile selection allows all profiles.
+
+File imports enable automatic classification by default. Clear the checkbox before preview, use `import preview --no-auto-classify`, or pass `auto_classify: false` to the preview API or MCP tool. The stored preview controls execution. Older previews without this setting keep the previous behavior. The result counts automatic assignments across profiles separately from import annotations.
+
+History uses the latest applied decision per booked, active transaction in the same account, profile, currency and payment direction. Manual decisions, imported categories, historical transfers and accepted model suggestions count as evidence. A normalized exact match can use one example. A recurring text with changing digits, a merchant or a counterparty needs at least two consistent examples. Automatic assignments never train the next batch.
+
+The Classification overview uses the account selection in the header. Each row shows profile order and stages 0 through 4. Click a stage for its classifiers. The catalogue distinguishes the configured scope from the accounts where a classifier can run. Group membership is resolved on each evaluation. The account editor changes only touched settings across selected accounts. An empty profile list restores all profiles. Import mappings override workspace defaults per account. Test a file in the import section without staging an import. Older source records require an explicit fallback profile to replay category mappings. Replay never creates categories, tags or dimensions.
+
+Simulation evaluates active booked and pending transactions per enabled profile, without saving changes or calling a model. Select individual classifiers, stages or the full chain. Compare existing assignments explicitly to include them. Rows show the chosen result alongside the full chain. Select conflicting results, overrides and manual corrections individually. Selection persists across filters and pages. Preview binds up to 500 choices to the simulation. Confirmation within 30 minutes rechecks the input and writes the batch atomically. Changed inputs require another simulation. The run log shows confirmed batches for the selected accounts and profile. AI candidates use separate redacted previews and produce suggestions requiring review.
+
+In Classification, combine conditions with AND or OR and negate conditions or groups with NOT. Test an account-scoped filter to offer a category when at least two confirmed matches in the tested sample agree and none conflict. Saving the rule affects subsequent bookings. Legacy rule regexes search the purpose. Hint regexes search purpose, counterparty and reference.
+
+The CLI and API accept a structured filter in the existing pattern field. Text operators are `eq`, `contains` and `wildcard` (whole field, `*` and `?`, case-insensitive). Amounts use signed major units and `eq`, `lt` or `gt`. For example, test a debit filter without writing any categories.
+
+```bash
+poetry run dagoberd classification test-rule --profile household --pattern '(?filter){"op":"and","children":[{"field":"amount","op":"lt","value":"0"},{"field":"purpose","op":"wildcard","value":"*Market*"},{"not":true,"field":"purpose","op":"contains","value":"refund"}]}'
+```
 
 ```bash
 poetry run dagoberd classifications deterministic <transaction-id> <profile>
@@ -404,6 +420,8 @@ Use `relations suggest|create|confirm|reject|resolve` for transfers, refunds, re
 Manual entry is restricted to manual accounts. Stable idempotency keys prevent duplicates. Tags, one value per dimension, merchants/aliases, notes, combined search and a persistent review inbox support organization. Resolving a review item does not repair its underlying transaction.
 
 Bulk changes require `bulk preview` then the exact `bulk run` with fingerprint, for at most 500 targets. A changed version aborts all writes. Completed previews are idempotent. Show the action, count and fingerprint before execution.
+
+By default, bulk changes resolve open new-transaction reviews for changed bookings. For metadata backfills, add `--preserve-new-reviews` to `bulk preview` to leave those reviews untouched. The fingerprint includes this choice. Create a new preview to change it.
 
 ### Organization examples
 

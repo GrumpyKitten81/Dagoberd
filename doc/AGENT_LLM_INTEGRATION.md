@@ -21,7 +21,7 @@ Load the [skill](../.agents/skills/dagoberd/SKILL.md), check configuration/scope
 
 1. `classifications deterministic <transaction-id> <profile>` checks rules, confirmed history and patterned hints without calling a model.
 2. `classifications preview <profile> --transaction <transaction-id>` persists redacted inputs, endpoint/model/configuration, fingerprint and expiry.
-3. Show the preview and obtain applicable authorization. Preview creation itself can apply deterministic classifications and is not read-only.
+3. Show the preview and obtain applicable authorization. Creating the preview stores request metadata and redacted payloads. It leaves deterministic classifications unchanged.
 4. `classifications run <profile> --preview <preview-id> --fingerprint <sha256>` calls the separately configured classifier. Valid responses initially remain `suggested`.
 5. Read `classifications review --profile <profile> --status suggested`; reread current versions before `accept` or `reject`.
 

@@ -185,6 +185,7 @@ class ImportResult:
     annotations_applied: int = 0
     transfer_candidates: int = 0
     transfer_relations_suggested: int = 0
+    automatically_classified: int = 0
 
 
 @dataclass(frozen=True, slots=True)

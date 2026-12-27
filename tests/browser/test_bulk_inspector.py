@@ -177,11 +177,11 @@ storage_dir = "documents"
                 page.get_by_role("heading", name=heading, exact=True).wait_for()
                 assert admin_draft.input_value() == "Unsubmitted tag"
             page.get_by_role("button", name="Classification", exact=True).click()
-            page.get_by_role("heading", name="Profiles for this account").wait_for()
+            page.get_by_role("heading", name="Active profiles and stages by account").wait_for()
             for language, heading in [
-                ("de", "Profile dieses Kontos"),
-                ("es", "Perfiles de esta cuenta"),
-                ("en", "Profiles for this account"),
+                ("de", "Aktive Profile und Stufen je Konto"),
+                ("es", "Perfiles y etapas activos por cuenta"),
+                ("en", "Active profiles and stages by account"),
             ]:
                 choose_language(page, language)
                 page.get_by_role("heading", name=heading, exact=True).wait_for()

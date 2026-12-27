@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import sqlite3
 from collections.abc import Iterable
 from datetime import UTC, date, datetime
@@ -14,6 +13,7 @@ from uuid import uuid4
 
 from dagoberd.accounts import AccountScope
 
+from .classifier_scope import encode_scope, scope_condition
 from .database import LedgerDatabase
 from .models import (
     VALID_TRANSACTION_STATUS_TRANSITIONS,
@@ -29,6 +29,7 @@ from .models import (
     to_minor_units,
     transaction_status,
 )
+from .rule_filters import compile_pattern
 
 
 class VersionConflictError(ValueError):
@@ -257,6 +258,8 @@ class LedgerRepository:
         provider_name: str,
         transactions: Iterable[NormalizedTransaction],
         *,
+        auto_classify: bool = True,
+        import_profile: str | None = None,
         balance_snapshots: Iterable[ImportBalanceSnapshot] = (),
         category_annotations: Iterable[ImportCategoryAnnotation] = (),
         account_types: dict[str, AccountType | str] | None = None,
@@ -265,6 +268,7 @@ class LedgerRepository:
         transactions = tuple(transactions)
         balance_snapshots = tuple(balance_snapshots)
         category_annotations = tuple(category_annotations)
+        new_ids: list[str] = []
         imported = skipped = updated = accounts = 0
         balances_created = balances_skipped = 0
         account_cache: dict[str, str] = {}
@@ -513,8 +517,8 @@ class LedgerRepository:
                 transaction_id = self._id("transaction")
                 connection.execute(
                     """INSERT INTO ledger_source_transactions
-                       (id, provider_id, account_id, external_id, idempotency_key, raw_payload_json)
-                       VALUES (?, ?, ?, ?, ?, ?)""",
+                       (id, provider_id, account_id, external_id, idempotency_key, raw_payload_json, import_profile)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
                     (
                         source_id,
                         provider_id,
@@ -522,6 +526,7 @@ class LedgerRepository:
                         transaction.external_id,
                         revision_key,
                         raw_payload,
+                        import_profile,
                     ),
                 )
                 self._upsert_source_attributes(
@@ -644,6 +649,7 @@ class LedgerRepository:
                         50,
                     )
                 imported += 1
+                new_ids.append(transaction_id)
             annotations_applied = self._apply_import_category_annotations(
                 connection,
                 category_annotations,
@@ -702,7 +708,13 @@ class LedgerRepository:
                 transactions,
                 transaction_cache,
             )
+            classified = 0
+            if auto_classify and new_ids:
+                from .automatic_classification import classify_new
+
+                classified = classify_new(self, connection, new_ids)
         return ImportResult(
+            automatically_classified=classified,
             imported=imported,
             skipped=skipped,
             accounts=accounts,
@@ -1274,7 +1286,7 @@ class LedgerRepository:
                    LEFT JOIN ledger_classifications cl ON cl.id = (
                        SELECT id FROM ledger_classifications c2 WHERE c2.transaction_id=t.id
                        AND c2.status='applied' {profile_filter}
-                       ORDER BY c2.created_at DESC, c2.id DESC LIMIT 1)
+                       ORDER BY c2.created_at DESC, c2.rowid DESC LIMIT 1)
                    LEFT JOIN ledger_splits sp ON sp.id=t.id
                    LEFT JOIN ledger_categories c ON c.id=COALESCE(t.split_category_id, cl.category_id)
                    LEFT JOIN ledger_merchants merchant ON merchant.id=t.merchant_id
@@ -3129,10 +3141,7 @@ class LedgerRepository:
 
     @staticmethod
     def _validate_pattern(pattern: str) -> None:
-        try:
-            re.compile(pattern)
-        except re.error as error:
-            raise ValueError(f"Invalid regular expression: {error}") from error
+        compile_pattern(pattern)
 
     def _rule_targets(
         self,
@@ -3171,16 +3180,18 @@ class LedgerRepository:
         priority: int = 100,
         account_id: str | None = None,
         active: bool = True,
+        scope: dict | None = None,
     ) -> str:
         self._validate_pattern(pattern)
         identifier = self._id("rule")
         with self.database.connect() as connection:
+            scope_json = encode_scope(connection, account_id, scope)
             profile, category = self._rule_targets(
                 connection, profile_code, category_code, account_id
             )
             connection.execute(
-                """INSERT INTO ledger_rules(id, profile_id, name, pattern, category_id, priority, account_id, active)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO ledger_rules(id, profile_id, name, pattern, category_id, priority, account_id, active, scope_json)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     identifier,
                     profile["id"],
@@ -3190,6 +3201,7 @@ class LedgerRepository:
                     priority,
                     account_id,
                     int(active),
+                    scope_json,
                 ),
             )
             self._audit(
@@ -3203,6 +3215,7 @@ class LedgerRepository:
                     "pattern": pattern,
                     "category": category_code,
                     "account_id": account_id,
+                    "scope": scope,
                 },
             )
         return identifier
@@ -3224,7 +3237,7 @@ class LedgerRepository:
             query += " AND p.code=?"
             parameters.append(profile_code)
         if account_id:
-            query += " AND (r.account_id IS NULL OR r.account_id=?)"
+            query += " AND " + scope_condition("r")
             parameters.append(account_id)
         if not include_inactive:
             query += " AND r.active=1"
@@ -3243,6 +3256,7 @@ class LedgerRepository:
         priority: int | None = None,
         active: bool | None = None,
         account_id: object = _UNSET,
+        scope: object = _UNSET,
     ) -> dict:
         with self.database.connect() as connection:
             rule = connection.execute(
@@ -3263,6 +3277,13 @@ class LedgerRepository:
             _profile, category = self._rule_targets(
                 connection, rule["profile_code"], next_category, next_account_id
             )
+            next_scope = rule["scope_json"]
+            if scope is not _UNSET or account_id is not _UNSET:
+                next_scope = encode_scope(
+                    connection,
+                    next_account_id,
+                    None if scope is _UNSET else cast(dict | None, scope),
+                )
             values = (
                 name.strip() if name is not None else rule["name"],
                 next_pattern,
@@ -3270,6 +3291,7 @@ class LedgerRepository:
                 priority if priority is not None else rule["priority"],
                 int(active) if active is not None else rule["active"],
                 next_account_id,
+                next_scope,
             )
             if values == (
                 rule["name"],
@@ -3278,10 +3300,11 @@ class LedgerRepository:
                 rule["priority"],
                 rule["active"],
                 rule["account_id"],
+                rule["scope_json"],
             ):
                 return {**dict(rule), "changed": False}
             connection.execute(
-                """UPDATE ledger_rules SET name=?, pattern=?, category_id=?, priority=?, active=?, account_id=?, version=version+1 WHERE id=?""",
+                """UPDATE ledger_rules SET name=?, pattern=?, category_id=?, priority=?, active=?, account_id=?, scope_json=?, version=version+1 WHERE id=?""",
                 (*values, rule_id),
             )
             result = {
@@ -3293,6 +3316,7 @@ class LedgerRepository:
                 "priority": values[3],
                 "active": values[4],
                 "account_id": values[5],
+                "scope_json": values[6],
                 "version": expected_version + 1,
                 "changed": True,
             }
@@ -3353,54 +3377,86 @@ class LedgerRepository:
                                profile_id, category_id) VALUES (?, ?)""",
                         (profile_id, category_id),
                     )
-            transaction = connection.execute(
-                "SELECT version FROM ledger_transactions WHERE id=?", (transaction_id,)
-            ).fetchone()
-            if transaction is None:
-                raise KeyError(f"Unknown transaction {transaction_id}")
-            if expected_version is not None and transaction["version"] != expected_version:
-                raise VersionConflictError("The transaction has changed; reload it before writing.")
-            identifier = self._id("classification")
-            connection.execute(
-                """INSERT INTO ledger_classifications(
-                       id, transaction_id, profile_id, category_id, source,
-                       confidence, rationale, status, model_version,
-                       prompt_hash, metadata_json
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    identifier,
-                    transaction_id,
-                    profile_id,
-                    category_id,
-                    source,
-                    confidence,
-                    rationale,
-                    status,
-                    model_version,
-                    prompt_hash,
-                    json.dumps(metadata or {}, sort_keys=True),
-                ),
-            )
-            connection.execute(
-                "UPDATE ledger_transactions SET version=version+1, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                (transaction_id,),
-            )
-            self._audit(
+            return self._record_classification(
                 connection,
-                "transaction",
                 transaction_id,
-                "classify",
-                {"version": transaction["version"]},
-                {
-                    "category": category_code,
-                    "source": source,
-                    "status": status,
-                    "model_version": model_version,
-                    "prompt_hash": prompt_hash,
-                    "metadata": metadata or {},
-                },
+                profile_id,
+                category_id,
+                category_code,
+                source,
+                confidence,
+                rationale,
+                status,
+                expected_version,
+                model_version,
+                prompt_hash,
+                metadata,
             )
-            return identifier
+
+    def _record_classification(
+        self,
+        connection: sqlite3.Connection,
+        transaction_id: str,
+        profile_id: str,
+        category_id: str | None,
+        category_code: str | None,
+        source: str,
+        confidence: float,
+        rationale: str,
+        status: str,
+        expected_version: int | None,
+        model_version: str | None = None,
+        prompt_hash: str | None = None,
+        metadata: dict | None = None,
+    ) -> str:
+        transaction = connection.execute(
+            "SELECT version FROM ledger_transactions WHERE id=?", (transaction_id,)
+        ).fetchone()
+        if transaction is None:
+            raise KeyError(f"Unknown transaction {transaction_id}")
+        if expected_version is not None and transaction["version"] != expected_version:
+            raise VersionConflictError("The transaction has changed; reload it before writing.")
+        identifier = self._id("classification")
+        connection.execute(
+            """INSERT INTO ledger_classifications(
+                   id, transaction_id, profile_id, category_id, source,
+                   confidence, rationale, status, model_version,
+                   prompt_hash, metadata_json
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                identifier,
+                transaction_id,
+                profile_id,
+                category_id,
+                source,
+                confidence,
+                rationale,
+                status,
+                model_version,
+                prompt_hash,
+                json.dumps(metadata or {}, sort_keys=True),
+            ),
+        )
+        connection.execute(
+            "UPDATE ledger_transactions SET version=version+1, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (transaction_id,),
+        )
+        self._audit(
+            connection,
+            "transaction",
+            transaction_id,
+            "classify",
+            {"version": transaction["version"]},
+            {
+                "category": category_code,
+                "source": source,
+                "status": status,
+                "model_version": model_version,
+                "prompt_hash": prompt_hash,
+                "metadata": metadata or {},
+            },
+        )
+        return identifier
 
     def list_classifications(
         self,
@@ -3771,6 +3827,7 @@ class LedgerRepository:
         priority: int = 100,
         account_id: str | None = None,
         active: bool = True,
+        scope: dict | None = None,
     ) -> str:
         if bool(pattern) != bool(category_code):
             raise ValueError("Deterministic hints require both pattern and category")
@@ -3778,6 +3835,7 @@ class LedgerRepository:
             self._validate_pattern(pattern)
         identifier = self._id("hint")
         with self.database.connect() as connection:
+            scope_json = encode_scope(connection, account_id, scope)
             profile = connection.execute(
                 "SELECT * FROM ledger_profiles WHERE code=?", (profile_code,)
             ).fetchone()
@@ -3798,8 +3856,8 @@ class LedgerRepository:
                 raise KeyError(f"Unknown account {account_id}")
             connection.execute(
                 """INSERT INTO ledger_hints(
-                       id, profile_id, text, pattern, category_id, priority, account_id, active
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                       id, profile_id, text, pattern, category_id, priority, account_id, active, scope_json
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     identifier,
                     profile["id"],
@@ -3809,6 +3867,7 @@ class LedgerRepository:
                     priority,
                     account_id,
                     int(active),
+                    scope_json,
                 ),
             )
             self._audit(
@@ -3822,6 +3881,7 @@ class LedgerRepository:
                     "pattern": pattern,
                     "category": category_code,
                     "account_id": account_id,
+                    "scope": scope,
                 },
             )
         return identifier
@@ -3843,7 +3903,7 @@ class LedgerRepository:
             query += " AND p.code=?"
             parameters.append(profile_code)
         if account_id:
-            query += " AND (h.account_id IS NULL OR h.account_id=?)"
+            query += " AND " + scope_condition("h")
             parameters.append(account_id)
         if not include_inactive:
             query += " AND h.active=1"
@@ -3862,6 +3922,7 @@ class LedgerRepository:
         priority: int | None = None,
         active: bool | None = None,
         account_id: object = _UNSET,
+        scope: object = _UNSET,
     ) -> dict:
         with self.database.connect() as connection:
             hint = connection.execute(
@@ -3894,6 +3955,13 @@ class LedgerRepository:
                 ).fetchone()
             ):
                 raise KeyError(f"Unknown account {next_account_id}")
+            next_scope = hint["scope_json"]
+            if scope is not _UNSET or account_id is not _UNSET:
+                next_scope = encode_scope(
+                    connection,
+                    next_account_id,
+                    None if scope is _UNSET else cast(dict | None, scope),
+                )
             values = (
                 text.strip() if text is not None else hint["text"],
                 next_pattern,
@@ -3901,6 +3969,7 @@ class LedgerRepository:
                 priority if priority is not None else hint["priority"],
                 int(active) if active is not None else hint["active"],
                 next_account_id,
+                next_scope,
             )
             if values == (
                 hint["text"],
@@ -3909,10 +3978,11 @@ class LedgerRepository:
                 hint["priority"],
                 hint["active"],
                 hint["account_id"],
+                hint["scope_json"],
             ):
                 return {**dict(hint), "changed": False}
             connection.execute(
-                """UPDATE ledger_hints SET text=?, pattern=?, category_id=?, priority=?, active=?, account_id=?, version=version+1 WHERE id=?""",
+                """UPDATE ledger_hints SET text=?, pattern=?, category_id=?, priority=?, active=?, account_id=?, scope_json=?, version=version+1 WHERE id=?""",
                 (*values, hint_id),
             )
             result = {
@@ -3924,6 +3994,7 @@ class LedgerRepository:
                 "priority": values[3],
                 "active": values[4],
                 "account_id": values[5],
+                "scope_json": values[6],
                 "version": expected_version + 1,
                 "changed": True,
             }

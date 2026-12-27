@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-import json
-import re
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from decimal import Decimal
 from typing import Any
 
@@ -16,19 +14,12 @@ from dagoberd.llm import LLMClassificationInput, LLMProvider
 from dagoberd.llm.openai_compatible import LLMProviderError
 from dagoberd.llm.redaction import redact_text
 
+from .classification_matches import StageResult, history_matcher, pattern_matcher
+from .classifier_scope import allowed_categories, scope_condition, settings
 from .models import from_minor_units
 from .pipeline import PipelineConfig
 from .repository import LedgerRepository
-
-
-@dataclass(frozen=True, slots=True)
-class StageResult:
-    stage: str
-    category_code: str
-    confidence: float
-    rationale: str
-    source_id: str
-    detail: dict[str, Any]
+from .rule_filters import compile_pattern
 
 
 class ClassificationService:
@@ -112,78 +103,36 @@ class ClassificationService:
                 )
         return None
 
-    def find_rule(self, transaction: Mapping[str, Any], profile_code: str) -> StageResult | None:
+    def _find_pattern(
+        self, transaction: Mapping[str, Any], profile_code: str, stage: str
+    ) -> StageResult | None:
         with self.repository.database.connect() as connection:
-            rows = connection.execute(
-                """SELECT r.*, c.code AS category_code FROM ledger_rules r
-                   JOIN ledger_profiles p ON p.id=r.profile_id JOIN ledger_categories c ON c.id=r.category_id
-                   WHERE p.code=? AND r.active=1 AND (r.account_id IS NULL OR r.account_id=?)
-                   ORDER BY r.priority ASC, r.created_at ASC, r.id ASC""",
-                (profile_code, transaction["account_id"]),
-            ).fetchall()
-        for rule in rows:
-            if re.search(rule["pattern"], transaction["purpose"], re.IGNORECASE):
-                return StageResult(
-                    "rule",
-                    rule["category_code"],
-                    1.0,
-                    f"Regel: {rule['name']}",
-                    rule["id"],
-                    {"pattern": rule["pattern"], "priority": rule["priority"]},
-                )
-        return None
+            matcher = pattern_matcher(connection, transaction["account_id"], profile_code, stage)
+            if transaction.get("merchant_id"):
+                merchant = connection.execute(
+                    "SELECT canonical_name FROM ledger_merchants WHERE id=?",
+                    (transaction["merchant_id"],),
+                ).fetchone()
+                transaction = {**transaction, "merchant": merchant[0] if merchant else None}
+            return matcher(transaction)
+
+    def find_rule(self, transaction: Mapping[str, Any], profile_code: str) -> StageResult | None:
+        return self._find_pattern(transaction, profile_code, "rule")
 
     def find_history(self, transaction: Mapping[str, Any], profile_code: str) -> StageResult | None:
-        fingerprint = self._fingerprint(transaction)
         with self.repository.database.connect() as connection:
-            rows = connection.execute(
-                """SELECT cl.id, t.purpose, t.counterparty, t.reference, c.code, cl.metadata_json
-                   FROM ledger_classifications cl JOIN ledger_transactions t ON t.id=cl.transaction_id
-                   JOIN ledger_categories c ON c.id=cl.category_id JOIN ledger_profiles p ON p.id=cl.profile_id
-                   WHERE p.code=? AND cl.status='applied' AND cl.source IN ('manual', 'rule', 'hint', 'historical_transfer')
-                     AND t.id<>? ORDER BY cl.created_at DESC""",
-                (profile_code, transaction["id"]),
-            ).fetchall()
-        for row in rows:
-            if self._fingerprint(row) == fingerprint:
-                detail: dict[str, Any] = {"fingerprint": fingerprint}
-                person_id = json.loads(row["metadata_json"] or "{}").get("person_id")
-                if person_id:
-                    detail["person_id"] = person_id
-                return StageResult(
-                    "history",
-                    row["code"],
-                    0.95,
-                    "Confirmed historical merchant/reference classification",
-                    row["id"],
-                    detail,
-                )
-        return None
+            matcher = history_matcher(
+                connection, transaction["account_id"], profile_code, {transaction["id"]}
+            )
+            match = matcher(transaction)
+            if match and match.category_code in allowed_categories(
+                connection, transaction["account_id"], profile_code
+            ):
+                return match
+            return None
 
     def find_hint(self, transaction: Mapping[str, Any], profile_code: str) -> StageResult | None:
-        searchable = " ".join(
-            str(transaction.get(key) or "") for key in ("purpose", "counterparty", "reference")
-        )
-        with self.repository.database.connect() as connection:
-            rows = connection.execute(
-                """SELECT h.*, c.code AS category_code FROM ledger_hints h
-                   JOIN ledger_profiles p ON p.id=h.profile_id JOIN ledger_categories c ON c.id=h.category_id
-                   WHERE p.code=? AND h.active=1 AND h.pattern IS NOT NULL
-                     AND (h.account_id IS NULL OR h.account_id=?)
-                   ORDER BY h.priority, h.created_at, h.id""",
-                (profile_code, transaction["account_id"]),
-            ).fetchall()
-        for hint in rows:
-            if re.search(hint["pattern"], searchable, re.IGNORECASE):
-                return StageResult(
-                    "hint",
-                    hint["category_code"],
-                    0.9,
-                    f"Nutzerhinweis: {hint['text']}",
-                    hint["id"],
-                    {"pattern": hint["pattern"], "priority": hint["priority"]},
-                )
-        return None
+        return self._find_pattern(transaction, profile_code, "hint")
 
     def explain(self, transaction_id: str, profile_code: str) -> list[dict[str, Any]]:
         transaction = self._transaction(transaction_id)
@@ -237,29 +186,51 @@ class ClassificationService:
         profile_code: str,
         account_id: str | None = None,
         limit: int = 1000,
+        hint: bool = False,
     ) -> dict[str, Any]:
-        try:
-            compiled = re.compile(pattern, re.IGNORECASE)
-        except re.error as error:
-            raise ValueError(f"Invalid regular expression: {error}") from error
-        query = "SELECT id, booking_date, purpose, account_id FROM ledger_transactions"
-        values: list[object] = []
+        predicate = compile_pattern(pattern, hint=hint)
+        query = """SELECT t.*, m.canonical_name AS merchant, c.code AS confirmed_category
+                   FROM ledger_transactions t
+                   LEFT JOIN ledger_merchants m ON m.id=t.merchant_id
+                   LEFT JOIN ledger_classifications cl ON cl.rowid=(
+                       SELECT x.rowid FROM ledger_classifications x
+                       WHERE x.transaction_id=t.id AND x.status='applied'
+                         AND x.profile_id=(SELECT id FROM ledger_profiles WHERE code=?)
+                       ORDER BY x.created_at DESC,x.rowid DESC LIMIT 1)
+                   LEFT JOIN ledger_categories c ON c.id=cl.category_id
+                       AND cl.source IN ('manual','historical_transfer','llm')
+                       AND t.booking_status='booked'
+                   WHERE t.state='active'"""
+        values: list[object] = [profile_code]
         if account_id:
-            query += " WHERE account_id=?"
+            query += " AND t.account_id=?"
             values.append(account_id)
-        query += " ORDER BY booking_date DESC, id DESC LIMIT ?"
+        query += " ORDER BY t.booking_date DESC, t.id DESC LIMIT ?"
         values.append(limit)
         with self.repository.database.connect() as connection:
             rows = [dict(row) for row in connection.execute(query, values)]
-        matches = [row for row in rows if compiled.search(row["purpose"])]
-        matches = matches[:20]
-        return {"profile_code": profile_code, "examined": len(rows), "matches": matches}
+        fields = ("id", "booking_date", "purpose", "account_id")
+        matches = [row for row in rows if predicate(row)]
+        confirmed = [row["confirmed_category"] for row in matches if row["confirmed_category"]]
+        return {
+            "profile_code": profile_code,
+            "examined": len(rows),
+            "match_count": len(matches),
+            "matches": [{k: row[k] for k in fields} for row in matches[:20]],
+            "confirmed_count": len(confirmed),
+            "learned_category": confirmed[0]
+            if account_id and len(confirmed) >= 2 and len(set(confirmed)) == 1
+            else None,
+        }
 
     def build_llm_input(
         self, transaction_id: str, profile_code: str
     ) -> LLMClassificationInput | None:
         transaction = self._transaction(transaction_id)
         categories, taxonomy_version = self._taxonomy(profile_code)
+        with self.repository.database.connect() as connection:
+            allowed = allowed_categories(connection, transaction["account_id"], profile_code)
+            categories = [code for code in categories if code in allowed]
         if not categories:
             return None
         return LLMClassificationInput(
@@ -320,11 +291,14 @@ class ClassificationService:
 
     def _hints(self, profile_code: str, account_id: str) -> list[str]:
         with self.repository.database.connect() as connection:
-            return [
+            instruction = settings(connection, account_id).instruction
+            if not self.stage_enabled_for_account(account_id, "hint"):
+                return [redact_text(instruction, self.privacy) or ""] if instruction else []
+            return ([redact_text(instruction, self.privacy) or ""] if instruction else []) + [
                 redact_text(row["text"], self.privacy) or ""
                 for row in connection.execute(
-                    """SELECT h.text FROM ledger_hints h JOIN ledger_profiles p ON p.id=h.profile_id
-                   WHERE p.code=? AND h.active=1 AND (h.account_id IS NULL OR h.account_id=?)
+                    f"""SELECT h.text FROM ledger_hints h JOIN ledger_profiles p ON p.id=h.profile_id
+                   WHERE p.code=? AND h.active=1 AND {scope_condition("h")}
                    ORDER BY h.priority, h.created_at, h.id""",
                     (profile_code, account_id),
                 )
@@ -341,14 +315,3 @@ class ClassificationService:
                 )
             ]
         return categories, hashlib.sha256("\n".join(categories).encode()).hexdigest()[:16]
-
-    @classmethod
-    def _fingerprint(cls, row: Mapping[str, Any]) -> str:
-        counterparty, reference, purpose = (
-            cls._normalise(row[key] or "") for key in ("counterparty", "reference", "purpose")
-        )
-        return "|".join((counterparty, purpose)) if (counterparty or purpose) else reference
-
-    @staticmethod
-    def _normalise(value: str) -> str:
-        return re.sub(r"\W+", "", value).casefold()

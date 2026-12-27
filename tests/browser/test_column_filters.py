@@ -30,7 +30,17 @@ def sort_workspace(tmp_path_factory):
     root = tmp_path_factory.mktemp("column-filters")
     config = root / "dagoberd.toml"
     config.write_text(
-        "\n".join(["[database]", 'path="ledger.db"', "[documents]", 'storage_dir="documents"', ""]),
+        "\n".join(
+            [
+                "[database]",
+                'path="ledger.db"',
+                "[documents]",
+                'storage_dir="documents"',
+                "[imports.profiles.example]",
+                'delimiter=";"',
+                "",
+            ]
+        ),
         encoding="utf-8",
     )
     loaded = load_config(config, use_environment=False)
@@ -50,14 +60,17 @@ def sort_workspace(tmp_path_factory):
     )
     for name in ("Synthetic reserve", "Synthetic petty cash"):
         service.create_manual_account(name, account_kind="cash", idempotency_key=name)
-    service.create_dimension("recurrence", "Wiederkehrend")
-    service.create_dimension_value("recurrence", "m", "Monatlich")
+    legacy = service.create_dimension_value("recurrence", "j", "J")
+    service.update_dimension_value(
+        "recurrence", "j", active=False, expected_version=legacy["version"]
+    )
     rent = service.create_manual_transaction(
         account["id"],
         booking_date=date(2026, 7, 2),
         amount=Decimal("-900"),
         purpose="Synthetic rent payment",
         idempotency_key="column-filters-rent",
+        dimensions={"recurrence": "yearly"},
     )
     coffee = service.create_manual_transaction(
         account["id"],
@@ -76,7 +89,7 @@ def sort_workspace(tmp_path_factory):
         amount=Decimal("-80"),
         purpose="Synthetic utilities bill",
         idempotency_key="column-filters-utilities",
-        dimensions={"recurrence": "m"},
+        dimensions={"recurrence": "monthly"},
     )
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -189,12 +202,28 @@ def test_dimension_header_quick_filter(page_for_sort: Page) -> None:
     page = page_for_sort
     _open_header_filter(page, "dimension:recurrence")
     page.locator(".column-filter-popover .pick-trigger").click()
-    page.get_by_role("option", name="Monatlich", exact=True).click()
+    page.get_by_role("option", name="Monthly", exact=True).click()
     page.locator(".column-filter-popover button.primary").click()
     rows = page.locator("#transaction-body tr")
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("Synthetic utilities bill")
-    expect(page.locator("#active-filters .filter-chip").first).to_contain_text("m")
+    chip = page.locator("#active-filters .filter-chip").first
+    for language, monthly, yearly in (
+        ("en", "Monthly", "Yearly"),
+        ("de", "Monatlich", "Jährlich"),
+        ("es", "Mensual", "Anual"),
+    ):
+        choose_language(page, language)
+        expect(chip).to_contain_text(monthly)
+        expect(rows.first).to_contain_text(monthly)
+        _open_header_filter(page, "dimension:recurrence")
+        intervals = page.locator(".column-filter-popover .pick")
+        expect(intervals).to_have_text(monthly)
+        intervals.locator("button").click()
+        expect(intervals.get_by_role("option")).to_have_count(6)
+        expect(intervals.locator('[role=option][data-value="yearly"]')).to_have_text(yearly)
+        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
 
 
 def test_menu_filters_update_headers_and_preserve_column_filters(page_for_sort: Page) -> None:
@@ -204,7 +233,7 @@ def test_menu_filters_update_headers_and_preserve_column_filters(page_for_sort: 
     dimension = "dimension:recurrence"
     _open_header_filter(page, dimension)
     page.locator(".column-filter-popover .pick-trigger").click()
-    page.get_by_role("option", name="Monatlich", exact=True).click()
+    page.get_by_role("option", name="Monthly", exact=True).click()
     page.locator(".column-filter-popover button.primary").click()
     expect(rows).to_have_count(1)
 
@@ -224,10 +253,26 @@ def test_menu_filters_update_headers_and_preserve_column_filters(page_for_sort: 
     toolbar.locator("summary").click()
     page.locator("#f-recurring").select_option("yes")
     toolbar.locator("button[type=submit]").click()
-    expect(rows).to_have_count(1)
+    expect(rows).to_have_count(2)
     expect(_indicator(page, dimension)).to_have_attribute("data-filter-state", "active")
     _open_header_filter(page, dimension)
     expect(page.locator(".column-filter-popover select").last).to_have_value("yes")
+
+
+def test_yearly_filter_across_accounts_excludes_retired_values(page_for_sort, sort_workspace):
+    page = page_for_sort
+    base_url, _ = sort_workspace
+    page.goto(f"{base_url}?scope=all&tab=transactions")
+    _open_header_filter(page, "dimension:recurrence")
+    intervals = page.locator(".column-filter-popover .pick")
+    intervals.locator("button").click()
+    expect(intervals.locator('[role=option][data-value="j"]')).to_have_count(0)
+    intervals.get_by_role("option", name="Yearly").click()
+    page.locator(".column-filter-popover button.primary").click()
+    rows = page.locator("#transaction-body tr")
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_contain_text("Synthetic rent payment")
+    expect(rows.first).to_contain_text("Yearly")
 
 
 def test_account_header_reflects_the_scope_menu(page_for_sort: Page, sort_workspace) -> None:
@@ -391,3 +436,136 @@ def test_bulk_category_picker_preserves_draft(page_for_sort: Page) -> None:
         "profile": "household",
         "category": "power",
     }
+
+
+def test_grouped_classification_editor(page_for_sort: Page, sort_workspace) -> None:
+    page = page_for_sort
+    page.set_default_timeout(5000)
+    base, account = sort_workspace
+    page.goto(f"{base}?account={account}&tab=classification")
+    page.get_by_role("button", name="+ Rule", exact=True).click()
+    dialog = page.locator(".rule-dialog")
+    dialog.locator(".toolbar select").first.select_option("household")
+    dialog.get_by_label("Name", exact=True).fill("Synthetic grouped match")
+    dialog.locator(".pick-trigger").click()
+    dialog.locator(".pick-panel input").fill("expense.food")
+    page.keyboard.press("Enter")
+    dialog.get_by_role("button", name="+ Group").click()
+    fields = dialog.get_by_role("combobox", name="Attribute")
+    fields.nth(0).select_option("amount")
+    dialog.get_by_role("combobox", name="Operator").nth(1).select_option("lt")
+    inputs = dialog.locator(".rule-node input[required]")
+    inputs.first.fill("0")
+    dialog.get_by_role("combobox", name="Operator").nth(2).select_option("or")
+    dialog.get_by_role("combobox", name="Operator").nth(3).select_option("wildcard")
+    inputs.nth(1).fill("*coff?e*")
+    dialog.get_by_role("button", name="+ Condition").last.click()
+    inputs.last.fill("Synthetic")
+    dialog.get_by_role("checkbox", name="NOT").last.check()
+    with page.expect_response("**/classification/rules/test") as response:
+        dialog.get_by_role("button", name="Test pattern").click()
+    assert response.value.json()["data"]["match_count"] == 1
+    dialog.get_by_role("button", name="Save", exact=True).click()
+    row = page.get_by_role("row").filter(has_text="Synthetic grouped match")
+    expect(row).to_contain_text("NOT")
+    row.get_by_role("button", name="Edit", exact=True).click()
+    expect(inputs.nth(1)).to_have_value("*coff?e*")
+    expect(dialog.get_by_role("checkbox", name="NOT").last).to_be_checked()
+    page.keyboard.press("Escape")
+    row.get_by_role("button", name="Simulate", exact=True).click()
+    page.get_by_role("button", name="Preview", exact=True).click()
+    preview = page.locator(".wb-dialog")
+    expect(preview).to_contain_text("expense.food")
+    preview.get_by_role("button", name="Apply confirmed changes").click()
+    expect(
+        page.locator(".workbench details summary").filter(has_text="Synthetic cash")
+    ).to_have_count(1)
+    page.goto(f"{base}?scope=all&tab=classification")
+    expect(page.locator(".wb-table tbody tr")).to_have_count(3)
+    page.get_by_role("button", name="Edit selected accounts").click()
+    editor = page.get_by_role("dialog")
+    editor.get_by_label("2 · History").uncheck()
+    editor.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator(".wb-table tbody tr").first).to_contain_text("Off")
+    page.goto(f"{base}?account={account}&tab=data")
+    auto = page.get_by_role("checkbox", name="Automatically classify new transactions")
+    expect(auto).to_be_checked()
+    auto.uncheck()
+    expect(auto).not_to_be_checked()
+
+
+def test_classifier_mapping_file_preview(page_for_sort: Page, sort_workspace) -> None:
+    page = page_for_sort
+    page.set_default_timeout(5000)
+    base, account = sort_workspace
+    page.goto(f"{base}?account={account}&tab=classification")
+    page.locator(".wb-table tbody td").nth(2).get_by_role("button").click()
+    page.locator(".wb-section .toolbar").filter(has_text="example").get_by_role(
+        "button", name="Edit", exact=True
+    ).click()
+    editor = page.get_by_role("dialog")
+    editor.get_by_label("Category column").fill("Label")
+    editor.get_by_label("Category profile").select_option("household")
+    editor.get_by_role("button", name="+ Label → category code").click()
+    editor.get_by_label("Label → category code").fill("Cafe")
+    editor.locator(".pick-trigger").click()
+    editor.locator(".pick-panel input").fill("expense.food")
+    page.keyboard.press("Enter")
+    editor.get_by_role("button", name="Save", exact=True).click()
+    mapping = page.locator(".wb-section .toolbar").filter(has_text="example")
+    expect(mapping).to_contain_text("Label")
+    mapping.locator("input[type=file]").set_input_files(
+        {
+            "name": "sample.csv",
+            "mimeType": "text/csv",
+            "buffer": b"Datum;Betrag;Verwendungszweck;Label\n2026-01-01;-3;Synthetic;Cafe\n",
+        }
+    )
+    expect(page.get_by_role("dialog")).to_contain_text("expense.food")
+
+
+def test_classifier_compact_effects(page_for_sort: Page, sort_workspace) -> None:
+    page = page_for_sort
+    base, account = sort_workspace
+    page.set_default_timeout(5000)
+    page.goto(f"{base}?account={account}&tab=classification")
+    page.get_by_role("tab", name="Overview").press("ArrowRight")
+    expect(page.get_by_role("tab", name="Classifiers")).to_be_focused()
+    row = page.locator(".wb-catalogue tbody tr").first
+    expect(row).to_be_visible()
+    expect(row).not_to_contain_text("Synthetic reserve")
+    assert row.evaluate("el => el.offsetHeight < 110")
+    expect(page.get_by_role("combobox", name="Sort by")).to_be_visible()
+    row.locator(".wb-impact").click()
+    expect(page.get_by_role("dialog")).to_contain_text("Synthetic reserve")
+    page.keyboard.press("Escape")
+    row.get_by_role("button", name="More actions").click()
+    expect(page.get_by_role("dialog").get_by_text("Duplicate")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 375, "height": 800})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert row.locator("td").nth(2).evaluate("cell => cell.offsetWidth > 200")
+
+
+def test_profile_filter_follows_account_selection(page_for_sort: Page, sort_workspace) -> None:
+    page = page_for_sort
+    base, account = sort_workspace
+    page.set_default_timeout(5000)
+    page.goto(f"{base}?scope=all&tab=classification")
+    page.get_by_text("How do profiles work?").click()
+    expect(page.locator(".wb-help")).to_contain_text("Each profile keeps its own assignment")
+    fields = page.locator(".wb-context select")
+    fields.first.select_option(account)
+    fields.last.select_option("household")
+    expect(page.locator(".wb-table tbody tr")).to_have_count(1)
+    page.get_by_role("tab", name="Classifiers").click()
+    page.get_by_role("button", name="+ Rule", exact=True).click()
+    expect(page.locator(".rule-dialog .toolbar select").first).to_have_value("household")
+    expect(page.locator(".wb-rule-scope input:checked")).to_have_count(1)
+    page.keyboard.press("Escape")
+    page.get_by_role("tab", name="Simulation", exact=True).click()
+    with page.expect_response("**/classification/simulate") as response:
+        page.get_by_role("button", name="Simulate", exact=True).click()
+    params = response.value.request.post_data_json
+    assert params["accounts"] == [account]
+    assert params["profiles"] == ["household"]

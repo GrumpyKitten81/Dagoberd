@@ -314,6 +314,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     import_preview.add_argument("--account")
     import_preview.add_argument("--profile")
+    import_preview.add_argument(
+        "--no-auto-classify",
+        action="store_true",
+        help="Skip automatic rules, history and hints for new transactions in this import",
+    )
     import_preview.add_argument("path")
     import_run = import_commands.add_parser("run")
     import_run.add_argument("preview_id")
@@ -503,6 +508,11 @@ def build_parser() -> argparse.ArgumentParser:
     bulk_preview.add_argument("--dimension")
     bulk_preview.add_argument("--value")
     bulk_preview.add_argument("--merchant")
+    bulk_preview.add_argument(
+        "--preserve-new-reviews",
+        action="store_true",
+        help="Keep open new-transaction review items unchanged when applying this preview",
+    )
     bulk_preview.add_argument(
         "--patch-json",
         help="JSON object for action=edit_fields",
@@ -1385,6 +1395,7 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                     args.path,
                     args.account,
                     args.profile,
+                    auto_classify=not args.no_auto_classify,
                 ).as_dict()
             )
             return 0
@@ -1642,6 +1653,7 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                     args.action,
                     args.transaction_ids,
                     _bulk_payload(args),
+                    preserve_new_reviews=args.preserve_new_reviews,
                 )
             )
         else:

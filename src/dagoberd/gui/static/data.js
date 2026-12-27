@@ -21,7 +21,9 @@ function importPanel() {
     el('option', { value: '' }, msg("ui.no_profile")),
     ...state.metadata.import_profiles.map((item) => el('option', { value: item }, item)),
   ]);
+  const auto = el('input', { type: 'checkbox', checked: true });
   const result = el('div', { className: 'preview' });
+  for (const control of [file, source, profile, auto]) control.onchange = () => clear(result);
   const start = el('button', {
     type: 'button',
     onclick: async () => {
@@ -30,6 +32,8 @@ function importPanel() {
         return;
       }
       try {
+        for (const control of [file, source, profile, auto, start]) control.disabled = true;
+        clear(result);
         const upload = await apiUpload('/imports/upload', file.files[0]);
         const preview = await api('/imports/preview', {
           method: 'POST',
@@ -38,11 +42,14 @@ function importPanel() {
             profile: profile.value || null,
             account_id: state.accountId || null,
             path: upload.path,
+            auto_classify: auto.checked,
           }),
         });
         renderPreview(result, preview);
       } catch (error) {
         notify(error.message, 'error');
+      } finally {
+        for (const control of [file, source, profile, auto, start]) control.disabled = false;
       }
     },
   }, msg("ui.upload_and_preview"));
@@ -50,7 +57,7 @@ function importPanel() {
     el('h2', {}, msg("ui.file_import")),
     el('p', { className: 'bank-support-note' }, msg('bank.experimental')),
     el('p', {}, msg("ui.the_account_selected_above_is_the_import_target")),
-    el('div', { className: 'toolbar' }, [file, source, profile, start]),
+    el('div', { className: 'toolbar' }, [file, source, profile, el('label', {}, [auto, msg('rule.auto')]), start]),
     result,
   ]);
 }
@@ -61,6 +68,8 @@ function renderPreview(target, preview) {
     .map(([currency, amount]) => formatAmount(Number(amount) * 100, currency));
   const facts = [
     [msg("ui.transactions"), preview.count],
+    [msg('rule.auto'), preview.auto_classify ? msg('ui.yes') : msg('ui.no')],
+    ...(preview.executed ? [[msg('rule.classified'), preview.executed.automatically_classified]] : []),
     [msg("ui.total_rows"), preview.rows_total],
     [msg("ui.period"), msg("common.date_range", { from: date(preview.booking_from), to: date(preview.booking_to) })],
     [msg("ui.totals"), totals.length ? joinMessages(totals, ', ') : '—'],
@@ -219,36 +228,9 @@ function requestTan(jobId, challenge, done) {
 }
 
 function classificationPanel() {
-  const profile = el('select', {}, Object.keys(state.metadata.profiles).map((code) =>
-    el('option', { value: code }, code),
-  ));
-  const output = el('div', { className: 'classification-result' });
-  const runner = (path, label) =>
-    el('button', {
-      type: 'button',
-      onclick: async () => {
-        try {
-          const result = await api(path, {
-            method: 'POST',
-            body: JSON.stringify({
-              profile_code: profile.value,
-              account_id: state.accountId || null,
-            }),
-          });
-          clear(output);
-          append(output, msg("operation.result", { label: label, details: JSON.stringify(result) }));
-        } catch (error) {
-          notify(error.message, 'error');
-        }
-      },
-    }, label);
   return el('section', { className: 'ui-card panel' }, [
-    el('h2', {}, msg("ui.classification")),
-    el('div', { className: 'toolbar' }, [
-      profile,
-      runner('/classification/rules', msg("ui.apply_rules")),
-      runner('/classification/auto', msg("ui.classify_automatically")),
-    ]),
-    output,
+    el('h2', {}, msg('ui.classification')),
+    el('button', { type:'button', onclick: () => window.dispatchEvent(new CustomEvent('dagoberd:navigate',
+      { detail: {tab:'classification', simulation:true} })) }, msg('wb.simulation')),
   ]);
 }
